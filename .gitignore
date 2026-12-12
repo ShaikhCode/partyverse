@@ -1,0 +1,26 @@
+# Dependencies and output
+/node_modules/
+/.next/
+/out/
+/coverage/
+/.vercel/
+*.tsbuildinfo
+# Secrets (example is safe)
+.env*
+!.env.example
+*serviceAccount*.json
+*service-account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+# Local/emulator/debug
+.firebase/
+.firebase-debug.log
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
