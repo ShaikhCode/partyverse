@@ -1,4 +1,4 @@
-const version = "partyverse-shell-v2";
+const version = "partyverse-shell-v3";
 const staticAsset = (url) =>
   url.origin === self.location.origin &&
   url.pathname.startsWith("/_next/static/");
@@ -12,7 +12,14 @@ self.addEventListener("install", (event) =>
   ),
 );
 self.addEventListener("activate", (event) =>
-  event.waitUntil(self.clients.claim()),
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      for (const key of keys)
+        if (key === "partyverse-shell-v2") await caches.delete(key);
+      await self.clients.claim();
+    })(),
+  ),
 );
 self.addEventListener("message", (event) => {
   if (!Array.isArray(event.data?.assets)) return;

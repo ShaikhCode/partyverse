@@ -5,8 +5,8 @@ export default function manifest() {
     description: "Party games on one device or online",
     start_url: "/",
     display: "standalone",
-    background_color: "#171a17",
-    theme_color: "#171a17",
+    background_color: "#11111b",
+    theme_color: "#11111b",
     icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
   };
 }

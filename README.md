@@ -1,6 +1,6 @@
 # PartyVerse 2.0 ✳
 
-PartyVerse brings 15 party games to a single device or a group of connected browsers. Choose **Play** on a card. Use **Pass & Play** for a shared screen, **Party** for separate screens in the same room, or **Online** for remote friends. Party uses spoken discussion in the deduction games. Online offers text chat during discussion. Party and Online both require Firebase.
+PartyVerse brings 21 party games to a single device or a group of connected browsers. Tap an illustrated tile to play or its information icon for rules. Use **Pass & Play** for a shared screen, **Party** for separate screens in the same room, or **Online** for remote friends. Party uses spoken discussion in the deduction games. Online offers text chat during discussion. Party and Online both require Firebase.
 
 ## Start locally
 
@@ -10,7 +10,7 @@ For offline use, run `npm run build` and `npm start`. Visit the home page on loc
 
 ## Game shelf
 
-All games allow up to 12 players. Each winner gets one point. Unanswered timed prompts count as abstentions.
+All games allow up to 12 players. Each winner gets one point by default. Unanswered timed prompts count as abstentions.
 
 | Game | Min | Goal |
 | --- | ---: | --- |
@@ -29,13 +29,35 @@ All games allow up to 12 players. Each winner gets one point. Unanswered timed p
 | Against the Tide | 3 | Choose the smaller nonempty side. |
 | In Sync | 2 | Find the largest matching association of at least two players. |
 | Low Key | 2 | Pick the smallest unique number between 1 and 9. |
+| Double Take | 3 | Answer a prompt. Only groups of exactly two matching answers score. |
+| Mind Games | 3 | Pick 0–100. Closest to two thirds of the group average wins. At least two submissions are needed. |
+| Near Miss | 3 | Identify the player who unknowingly received a different word. |
+| Bluff Battle | 3 | Write a fake definition. Score by finding the truth or fooling someone. |
+| Wrong Answers Only | 3 | Invent an absurd answer and vote for the funniest one. |
+| Pick a Side | 3 | Choose between two scenarios. The larger group scores unless tied. |
+
+## A first party
+
+1. Tap **Surprise me** or a tile. For a three-tap practice run, choose **Pass & Play** and **Practice**. One person controls all practice seats.
+2. For connected play, enter a nickname and create a room. Invite friends by QR, link or code. Players can mark themselves ready or spectate from the lobby. Ready indicators are advisory. Spectators occupy a seat, receive no role, and cannot score.
+3. Hosts can lock entry and open **House rules**. Choose Quick Play, Chill, Chaos or Custom for connected rooms. Apply changes before starting. The controls vary by game. Manual play keeps the memory study phase timed. Agreement on house rules is especially important for named ballots.
+4. Choose **Start game**. The host can pause, continue, add up to three 15-second extensions per timed phase, skip, restart, end a round or close the room. A forced advance counts unanswered choices as abstentions. Use Big Screen only on a trusted device.
+5. Choose **Rematch** for the same game, or return to the lobby to switch games. Share standings with the group, including the longest winning streak when it reaches two.
+
+Content in selected games is available in English, Hindi and Hinglish. This setting changes prompts in Punchline, Double Take, In Sync, Usual Suspect, Pick a Side and Wrong Answers Only. Interface text remains English. Custom packs override the language selection.
+
+## Interface and recovery
+
+The launcher filters scroll horizontally on small screens. Mobile dialogs open from the bottom. Escape returns focus to the launcher. System fonts and inline SVGs need no external asset requests. The role card hides again when the tab becomes hidden.
+
+Resume requires an existing seat for the authenticated browser identity. If the identity changed, use Join to request a seat in an open lobby. Initial room and private data wait for server confirmation. The app stops room subscriptions at estimated expiry. Membership and deadlines are checked independently on the server. See QA.md for the emulator boundary caveat. Presence, joins and resumes skip the internal document read.
 
 ## Playing a session
 
 - Share an invite link, QR or six-character code. Use separate browser profiles for different seats. Refreshing an invite in the original browser attempts to resume the saved seat. Clearing site data loses that identity.
 - Change games or online room mode in the lobby. One room keeps its roster and session points. A permanent departure removes the seat and its session score. Hosts can transfer control, remove a player or block their current identity. A block cannot identify someone who signs in with a new identity.
 - Start a cup to count points separately for the next three completed rounds. Switch games between rounds. Cancelled rounds award no points and do not consume a cup round. Ties share rank. Standings list current seats.
-- Custom packs support Punchline, One of One, In Sync, Usual Suspect and Unspun. Enter up to 15 distinct lines. Prompts are limited to 48 characters and scrambled words to 3–18 English letters. A blank submission restores defaults. Switching games clears the pack. Only use content suitable for the group.
+- Custom packs support Imposter, Wrong Answers Only, Double Take, Punchline, One of One, In Sync, Usual Suspect and Unspun. Enter up to 15 distinct lines. Prompts are limited to 48 characters and scrambled words to 3–18 English letters. A blank submission restores defaults. Switching games clears the pack. Only use content suitable for the group.
 - Pass & Play has a handoff screen and untimed private turns. Everyone watches Afterimage together. Discuss out loud. In local Spyfall, the spy can guess on a private question or answer turn. In Mafia all surviving players receive the device at night, including citizens.
 - Sound is optional. The UI supports keyboard navigation, reduced motion and visible focus. Keep hidden roles away from spectators.
 
@@ -135,17 +157,17 @@ The room code is an invitation, not an authentication credential. Room members c
 
 ### Game rule details
 
-- All ballots use a unique highest vote total (plurality), not necessarily an absolute majority. Ties eliminate nobody in Mafia and allow the outsider to win in the other games. Players cannot vote for themselves. Missing votes at timeout are abstentions.
+- Deduction ballots default to plurality. Majority mode requires more than half of all living players. A host may enable a single runoff for a tied lead. Voting is private by default. Named mode reveals choices after resolution. Players can abstain. Online changes are optional until the last ballot or deadline. Ties eliminate nobody in Mafia and allow the outsider to win in the other games. Players cannot vote for themselves. Missing votes at timeout are abstentions.
 - In Mafia, one mafia is assigned for 5–7 players and two for 8–12. Night votes that tie or are absent do not kill anyone. The doctor may protect themselves. The detective privately sees whether their selected player is mafia. Eliminated players cannot act; they can spectate. All roles are revealed after the round.
 - Imposter insiders cannot submit a clue containing the normalized secret word. This is a basic direct-word filter, not comprehensive semantic moderation; friends can still deliberately reveal secrets. The imposter receives the category only. The final guess is a normalized exact match.
 - Spyfall uses a shared list of possible locations. Only insiders see the selected location. The spy may guess once during questioning or discussion, with immediate win/loss. A wrong guess loses the round.
-- Winning team members receive one point per round. Scores stay with that room. A new round can be started from the lobby.
+- Winning team members receive one to three points per round according to house rules. Scores stay with that room. A new round can be started from the lobby.
 
 ## Free-tier usage and limitations
 
 Firestore Standard's usual free quota includes 50,000 document reads, 20,000 writes and 20,000 deletes per day. Listeners consume reads when room documents change; security-rule dependency reads may also count. Check the live Firebase Usage panel and plan limits. Keep the project on Spark if avoiding usage-based billing; do not upgrade to Blaze unless you knowingly accept billing. Vercel Hobby is for personal, non-commercial use and has usage limits. This project is designed for friend groups, not unlimited public traffic.
 
-Room access expires six hours after creation. Expiry does **not** delete the database documents automatically. Firebase managed TTL deletes are not part of the free quota. A local cleanup command is included; use it from a trusted terminal only. First run dry, then apply if the listed counts are correct:
+Room access ends after 30 idle minutes in the lobby or results and 60 idle minutes in a round. One 15-minute host extension is available within a fixed six-hour lifetime. The host can close a room immediately. Expiry does **not** delete the database documents automatically. Firebase managed TTL deletes are not part of the free quota. A local cleanup command is included; use it from a trusted terminal only. First run dry, then apply if the listed counts are correct:
 
 ```bash
 npm run clean:rooms
@@ -170,6 +192,6 @@ Official quotas: <https://firebase.google.com/docs/firestore/pricing> · Vercel 
 
 ## Verification and release
 
-Run `npm run lint`, `npm test`, `npm run build` and `npm run test:ui`. The browser test launches installed Chrome on loopback using Playwright Core. Set BROWSER_CHANNEL for another installed Chromium channel. For isolated database tests, point FIRESTORE_JAR at a trusted Firestore emulator JAR and JAVA_BIN at a compatible Java executable. Run `npm run test:firestore`. The test starts its own demo database on 127.0.0.1 port 18584. No production credentials are required.
+See [architecture and usage estimates](ARCHITECTURE.md) and [verification notes](QA.md). Run `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm run test:ui`. The browser test launches installed Chrome on loopback using Playwright Core. Set BROWSER_CHANNEL for another installed Chromium channel. For isolated database tests, point FIRESTORE_JAR at a trusted Firestore emulator JAR and JAVA_BIN at a compatible Java executable. Run `npm run test:firestore`. The test starts its own demo database on 127.0.0.1 port 18584. No production credentials are required.
 
 Review [QA.md](QA.md) for results and release gates and [CHANGELOG.md](CHANGELOG.md) for the migration summary. Existing v1 deployment and environment settings remain in place. Coordinate a quiet release window and ask connected v1 clients to refresh before switching to v2-only games. Old clients do not understand new game IDs. No data migration or new paid service is required.

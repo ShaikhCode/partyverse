@@ -1,43 +1,9 @@
 import { useState } from "react";
-import { arcade, packGames } from "../lib/arcade.mjs";
+import { packGames } from "../lib/arcade.mjs";
 import { GAMES } from "../lib/catalog.mjs";
-import { Art } from "./art";
+
 import { QRCodeSVG } from "qrcode.react";
 
-export function Poster({ id }) {
-  const g = arcade[id];
-  if (!g) return <Art game={id} />;
-  const pattern = Object.keys(arcade).indexOf(id) % 4;
-  return (
-    <div
-      aria-hidden="true"
-      className={"poster motif" + pattern}
-      style={{ backgroundColor: g.tint }}
-    >
-      <svg viewBox="0 0 320 172">
-        {Array.from({ length: 10 }, (_, i) => (
-          <g
-            key={i}
-            transform={
-              "translate(160 86) rotate(" + (i * 9 + pattern * 15) + ")"
-            }
-          >
-            {pattern === 0 ? (
-              <ellipse rx="130" ry="41" />
-            ) : pattern === 1 ? (
-              <rect x="-94" y="-64" width="188" height="128" rx="14" />
-            ) : pattern === 2 ? (
-              <path d="M-160 0 Q0 -140 160 0 Q0 140 -160 0Z" />
-            ) : (
-              <circle cx="58" cy="0" r={40 + i * 5} />
-            )}
-          </g>
-        ))}
-      </svg>
-      <strong>{g.glyph}</strong>
-    </div>
-  );
-}
 export function Invite({ code }) {
   const [open, toggle] = useState(false);
   return (
@@ -73,9 +39,11 @@ function Pack({ act, busy, room }) {
     <details className="tools">
       <summary>Custom pack · {room.packSize || "Default"}</summary>
       <label className="field">
-        {room.game === "scramble"
-          ? "English words, 3–18 letters"
-          : "Prompts, up to 48 characters"}{" "}
+        {room.game === "imposter"
+          ? "3–15 words · all players should know this pack"
+          : room.game === "scramble"
+            ? "English words, 3–18 letters"
+            : "Prompts, up to 48 characters"}{" "}
         · one per line, up to 15
         <textarea
           value={value}
@@ -173,7 +141,10 @@ export function Task({ room, uid, priv, act, disabled, expired }) {
   const [text, set] = useState("");
   const { task, phase, game } = room;
   const judge = phase === "judge";
-  const choices = game === "likely" ? room.order : task.options;
+  const choices =
+    game === "likely"
+      ? room.order.filter((x) => room.players[x].alive)
+      : task.options;
   const locked = room.voted.includes(uid);
   return (
     <div className="task">
@@ -184,7 +155,8 @@ export function Task({ room, uid, priv, act, disabled, expired }) {
         <p>Remember these digits</p>
       ) : locked ? (
         <p role="status">
-          Locked in · {room.voted.length}/{room.order.length}
+          Locked in · {room.voted.length}/
+          {room.order.filter((id) => room.players[id].alive).length}
         </p>
       ) : (
         <form
@@ -194,7 +166,7 @@ export function Task({ room, uid, priv, act, disabled, expired }) {
           }}
         >
           {choices.length ? (
-            <div className="choices">
+            <div className="choices" data-game={game}>
               {choices.map((value, i) => {
                 const key = judge ? String(i) : value;
                 const blocked = judge
@@ -226,7 +198,13 @@ export function Task({ room, uid, priv, act, disabled, expired }) {
                       ? "decimal"
                       : "text"
                 }
-                maxLength={task.kind === "digits" ? 7 : 96}
+                maxLength={
+                  task.kind === "digits"
+                    ? room.options?.difficulty === "Hard"
+                      ? 9
+                      : 7
+                    : 96
+                }
                 disabled={disabled}
                 value={text}
                 onChange={(e) => set(e.target.value)}
@@ -238,6 +216,14 @@ export function Task({ room, uid, priv, act, disabled, expired }) {
             className="button primary full"
           >
             {judge ? "Lock vote" : "Lock answer"} →
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            disabled={disabled}
+            onClick={() => act("submit", { pass: true })}
+          >
+            Pass this turn
           </button>
         </form>
       )}

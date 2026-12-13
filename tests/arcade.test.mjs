@@ -24,7 +24,7 @@ function setup(game, n = 3) {
 const host = (s, action, data) => play(s, "a", action, data);
 const expire = (s) => play(s, "b", "advance", {}, s.room.deadline);
 test("exact catalog and scalar game identifiers", () => {
-  assert.equal(Object.keys(GAMES).length, 15);
+  assert.equal(Object.keys(GAMES).length, 21);
   assert.throws(() => setup(["bid"]));
   assert.throws(() => setup("__proto__"));
 });
@@ -36,6 +36,11 @@ for (const id of Object.keys(arcade)) {
       assert.ok(!JSON.stringify(s.room).includes(s.secret.solution));
     }
     const answers = {
+      pairs: ["cat", "cat", "dog"],
+      crowd: ["20", "30", "40"],
+      wrong: ["a", "b", "c"],
+      bluff: ["aa", "bb", "cc"],
+      either: ["Speak only in song", "Speak only in song", "Dance everywhere"],
       caption: ["one", "two", "three"],
       category: ["red", "blue", "green"],
       likely: ["b", "a", "a"],
@@ -52,7 +57,7 @@ for (const id of Object.keys(arcade)) {
     assert.throws(() => play(s, "b", "submit", { text: "1" }, s.room.deadline));
     assert.equal(expire(s).room.phase, "finished");
     s = submit(submit(first, 1), 2);
-    if (["caption", "category"].includes(id)) {
+    if (["wrong", "bluff", "caption", "category"].includes(id)) {
       assert.equal(s.room.phase, "judge");
       assert.throws(() =>
         host(s, "submit", { text: String(s.privateViews.a.ownEntry) }),
@@ -116,4 +121,54 @@ test("aborted game awards nothing", () => {
   s = host(s, "cancel");
   assert.equal(s.room.result.cancelled, true);
   assert.equal(s.room.players.a.score, 0);
+});
+test("12-player recovery preserves seats and never converts a resume into a join", () => {
+  const state = host(setup("mafia", 12), "start");
+  const resumed = play(state, "b", "resume");
+  assert.deepEqual(resumed.privateViews.b, state.privateViews.b);
+  assert.equal(resumed.room.order.length, 12);
+  assert.throws(() => play(state, "z", "resume"), /not in/);
+  assert.throws(
+    () => play(state, "b", "resume", {}, state.room.expiresAt),
+    /expired/,
+  );
+});
+test("pair scoring normalizes case, excludes triples and rewards separate pairs", () => {
+  assert.deepEqual(
+    evaluate("pairs", {
+      a: "Dog",
+      b: "dog",
+      c: "x",
+      d: "X",
+      e: "X",
+      f: "cat",
+      g: "CAT",
+    }),
+    ["a", "b", "f", "g"],
+  );
+});
+test("crowd limits, exact ties and abstentions", () => {
+  let state = host(setup("crowd"), "start");
+  for (const text of ["101", "-1", "1.2", " 001", "1e2"])
+    assert.throws(() => host(state, "submit", { text }));
+  state = host(state, "submit", { text: "0" });
+  assert.deepEqual(expire(state).room.result.winners, []);
+  assert.deepEqual(evaluate("crowd", { a: "1", b: "3", c: "5" }), ["a", "b"]);
+});
+test("all challenge games handle a full table and return JSON-safe results", () => {
+  for (const id of Object.keys(arcade)) {
+    let state = host(setup(id, 12), "start");
+    if (id === "memory") state = expire(state);
+    const ids = state.room.order;
+    for (const [i, uid] of ids.entries()) {
+      const text =
+        id === "likely"
+          ? ids[(i + 1) % 12]
+          : (state.room.task.options[0] ?? state.secret.solution ?? String(i));
+      state = play(state, uid, "submit", { text });
+    }
+    if (state.room.phase === "judge") state = expire(state);
+    assert.equal(state.room.phase, "finished", id);
+    assert.deepEqual(JSON.parse(JSON.stringify(state.room)), state.room);
+  }
 });

@@ -25,7 +25,19 @@ const ALLOWED = new Set([
   "away",
   "cancel",
   "create",
+  "options",
+  "seat",
+  "lock",
+  "close",
+  "pause",
+  "continue",
+  "more",
+  "skip",
+  "restart",
+  "longer",
+  "rematch",
   "join",
+  "resume",
   "settings",
   "start",
   "reset",
@@ -44,7 +56,7 @@ const ALLOWED = new Set([
 export async function POST(request) {
   try {
     const contentType = request.headers.get("content-type") || "";
-    if (!contentType.includes("application/json"))
+    if (contentType.split(";")[0].trim().toLowerCase() !== "application/json")
       return send({ error: "JSON required." }, 415);
     if (Number(request.headers.get("content-length")) > 4096)
       return send({ error: "Request too large." }, 413);
@@ -97,12 +109,17 @@ export async function POST(request) {
           : "";
     if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code))
       return send({ error: "Enter a valid six-character room code." }, 400);
-    const result = await transact(db, code, uid, action, data);
+    const result = await transact(db, code, uid, action, data, body.requestId);
     return result.error
       ? send({ error: result.error }, result.status)
       : send(result);
   } catch (e) {
     if (e instanceof GameError) return send({ error: e.message }, e.status);
+    if (e?.code === 8 || e?.code === "resource-exhausted")
+      return send(
+        { error: "Room service is busy. Wait a moment or play offline." },
+        429,
+      );
     console.error("PartyVerse action failed:", e?.code || e?.name || "unknown");
     return send(
       { error: "Game server unavailable. Check setup or retry shortly." },

@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --jsx react-jsx app/theme.d.ts app/page.jsx app/layout.jsx app/manifest.js app/api/game/route.js",
     "lint": "eslint app lib tests scripts public/sw.js",
     "test:firestore": "node scripts/firestore.mjs",
     "test:ui": "node scripts/ui.mjs",
@@ -34,9 +35,11 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@firebase/rules-unit-testing": "^5.0.2",
+    "@types/react": "^19.3.3",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "playwright-core": "^1.66.0",
-    "prettier": "^3.10.2"
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.3"
   }
 }

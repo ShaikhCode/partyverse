@@ -6,6 +6,8 @@ import {
 import {
   doc,
   getDocFromServer,
+  disableNetwork,
+  enableNetwork,
   getDocs,
   collection,
   setDoc,
@@ -56,7 +58,25 @@ try {
     root = "rooms/" + code;
   const act = (uid, action, data = {}) => transact(db, code, uid, action, data);
   const current = async () => (await db.doc(root).get()).data();
-  await act("a", "create", { game: "caption", name: "Ada" });
+  const nonce = crypto.randomUUID();
+  await transact(
+    db,
+    code,
+    "a",
+    "create",
+    { game: "caption", name: "Ada" },
+    nonce,
+  );
+  const replay = await transact(
+    db,
+    "ZZZ234",
+    "a",
+    "create",
+    { game: "caption", name: "Ada" },
+    nonce,
+  );
+  assert.equal(replay.code, code);
+  assert.equal((await db.doc("rooms/ZZZ234").get()).exists, false);
   await Promise.all(["b", "c"].map((uid) => act(uid, "join", { name: uid })));
   const alice = env.authenticatedContext("a").firestore();
   const other = env.authenticatedContext("x").firestore();
@@ -74,7 +94,10 @@ try {
   await assertFails(read(alice, "rateLimits/a"));
   await assertFails(getDocs(collection(alice, "rooms")));
   await assertFails(setDoc(doc(alice, root), { phase: "finished" }));
+  assert.equal((await act("unknown", "resume")).status, 403);
   await act("a", "start", { seq: 0 });
+  assert.equal((await act("b", "resume")).code, code);
+  assert.equal((await current()).order.length, 3);
   const responses = await Promise.all(
     ["a", "a", "b", "c"].map((uid) =>
       act(uid, "submit", { seq: 1, text: "line " + uid }),
@@ -99,10 +122,18 @@ try {
   await act("a", "reset", { seq: 3 });
   await act("a", "kick", { seq: 4, target: "b" });
   assert.equal((await db.doc(root + "/private/b").get()).exists, false);
-  await db.doc(root).update({ expiresAt: Date.now() - 60000 });
+  await act("a", "away");
+  assert.equal((await act("c", "claim", { seq: 4 })).code, code);
+  assert.equal((await current()).host, "c");
+  assert.equal((await act("a", "start", { seq: 4 })).status, 403);
+  await db.doc(root).update({ expiresAt: Date.now() - 1 });
+  assert.equal((await act("a", "resume")).status, 410);
+
   const fresh = env.authenticatedContext("a").firestore();
   await assertFails(read(fresh));
   await assertFails(read(fresh, root + "/private/a"));
+  await disableNetwork(alice);
+  await enableNetwork(alice);
   await assertFails(read(alice));
   console.log(
     "Rules, private views, concurrent joins, duplicate moves, judging, removal and expiry passed",

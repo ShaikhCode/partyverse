@@ -1,7 +1,9 @@
+import { Tuning, Report } from "./table";
 import { useRef, useState, useEffect } from "react";
 import { LOCATIONS, PHASES } from "../lib/catalog.mjs";
 import { arcade } from "../lib/arcade.mjs";
-import { Controls, Poster, Breakdown, Task } from "./arcade";
+import { Controls, Breakdown, Task } from "./arcade";
+import { Sticker, color } from "./visuals";
 const letters = [
   "#c7ee87",
   "#f3ad9c",
@@ -21,7 +23,31 @@ export function Avatar({ name, index = 0 }) {
       className="avatar"
       style={{ background: letters[index % letters.length] }}
     >
-      {initials(name)}
+      <svg
+        width="29"
+        height="29"
+        viewBox="0 0 28 28"
+        aria-hidden="true"
+        fill="#191828"
+      >
+        <title>{initials(name)}</title>
+        <ellipse cx="9" cy="10" rx="2" ry={2 + (index % 3)} />
+        <ellipse cx="19" cy="10" rx="2" ry={2 + ((index + 1) % 3)} />
+        <path
+          d={
+            [
+              "M7 16q7 12 14 0",
+              "M8 19l12-2",
+              "M10 18q4 4 8 0",
+              "M7 18q4 4 7 0t7 0",
+            ][index % 4]
+          }
+          fill="none"
+          stroke="#191828"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
     </span>
   );
 }
@@ -38,8 +64,17 @@ export function Field({ label, children }) {
     </label>
   );
 }
-export function Lobby({ local = false, room, uid, game, busy, act, copy }) {
+export function Lobby({
+  local = false,
+  room,
+  uid,
+  game,
+  busy = false,
+  act,
+  copy = null,
+}) {
   const host = room.host === uid;
+  const seats = room.order.filter((id) => !room.players[id].watch).length;
   const [rounds, setRounds] = useState(room.settings.rounds),
     [discussion, setDiscussion] = useState(room.settings.discussion);
   useEffect(() => {
@@ -48,29 +83,30 @@ export function Lobby({ local = false, room, uid, game, busy, act, copy }) {
   }, [room.settings.rounds, room.settings.discussion]);
   return (
     <section className="panel lobby">
-      <div className={`lobby-art ${game.color}`}>
-        <Poster id={room.game} />
+      <div
+        className="lobby-banner"
+        style={{ background: game.tint || color(room.game) }}
+      >
         <div>
-          <p className="eyebrow">ROOM IS OPEN</p>
+          <small>LOBBY</small>
           <h2>
-            Gather your
-            <br />
-            usual suspects.
+            {seats} / {room.options?.capacity || game.max} players
           </h2>
         </div>
+        <Sticker id={room.game} />
       </div>
       <div className="panel-content">
         <p className="muted">
-          {room.order.length >= game.min
-            ? "The crew is ready. Start whenever everyone is here."
-            : `Waiting for ${game.min - room.order.length} more player${game.min - room.order.length === 1 ? "" : "s"}.`}
+          {seats >= game.min
+            ? "Ready to start."
+            : `Waiting for ${game.min - seats} more player${game.min - seats === 1 ? "" : "s"}.`}
         </p>
         <div
           className="seat-progress"
-          aria-label={`${room.order.length} of ${game.min} required players`}
+          aria-label={`${seats} of ${game.min} required players`}
         >
           {Array.from({ length: game.min }, (_, i) => (
-            <span className={i < room.order.length ? "filled" : ""} key={i} />
+            <span className={i < seats ? "filled" : ""} key={i} />
           ))}
         </div>
         <details className="tools">
@@ -81,6 +117,12 @@ export function Lobby({ local = false, room, uid, game, busy, act, copy }) {
             ))}
           </ol>
         </details>
+        {room.options?.anonymous === false && !arcade[room.game] && (
+          <p role="status">
+            Named ballot · choices will be shown after voting.
+          </p>
+        )}
+        {host && <Tuning key={room.game} {...{ room, act, local, busy }} />}
         {host && <Controls {...{ room, act, busy, local }} />}
         {!local && (
           <button
@@ -142,7 +184,7 @@ export function Lobby({ local = false, room, uid, game, busy, act, copy }) {
             className="button primary full"
             disabled={
               busy ||
-              room.order.length < game.min ||
+              seats < game.min ||
               rounds !== room.settings.rounds ||
               discussion !== room.settings.discussion
             }
@@ -164,6 +206,13 @@ export function Lobby({ local = false, room, uid, game, busy, act, copy }) {
 }
 function SecretCard({ priv, room, uid }) {
   const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) setShown(false);
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, []);
   if (!priv || !priv.role)
     return (
       <div className="secret-card">
@@ -175,9 +224,11 @@ function SecretCard({ priv, room, uid }) {
     <section className={`secret-card ${shown && outsider ? "outsider" : ""}`}>
       <div className="secret-head">
         <p className="eyebrow">◉ YOUR EYES ONLY</p>
-        <button className="text-button" onClick={() => setShown(!shown)}>
-          {shown ? "Hide role" : "Reveal role"}
-        </button>
+        {shown && (
+          <button className="text-button" onClick={() => setShown(false)}>
+            Hide role
+          </button>
+        )}
       </div>
       {shown ? (
         <>
@@ -226,7 +277,7 @@ export function GamePanel({
   priv,
   uid,
   game,
-  busy,
+  busy = false,
   remaining,
   act,
 }) {
@@ -257,21 +308,30 @@ export function GamePanel({
   };
   function selectPlayer(ids, label = "Choose a player") {
     return (
-      <Field label={label}>
-        <select
-          value={choice}
-          onChange={(e) => setChoice(e.target.value)}
-          disabled={!canAct}
-        >
-          <option value="">Select player</option>
+      <fieldset className="pick">
+        <legend>{label}</legend>
+        <div className="people">
           {ids.map((id) => (
-            <option key={id} value={id}>
-              {room.players[id].name}
-              {id === uid ? " (you)" : ""}
-            </option>
+            <button
+              className="person"
+              type="button"
+              key={id}
+              disabled={!canAct}
+              aria-pressed={choice === id}
+              onClick={() => setChoice(id)}
+            >
+              <Avatar
+                name={room.players[id].name}
+                index={room.order.indexOf(id)}
+              />
+              <span>
+                {room.players[id].name}
+                {uid === id ? " (you)" : ""}
+              </span>
+            </button>
           ))}
-        </select>
-      </Field>
+        </div>
+      </fieldset>
     );
   }
   function textForm(
@@ -311,12 +371,18 @@ export function GamePanel({
     );
   }
   if (phase === "finished") {
-    const winner = room.result?.winners.includes(uid);
+    const winner = local
+      ? room.result.winners.length > 0
+      : room.result?.winners.includes(uid);
     return (
       <section className="panel result">
-        <div className={`result-banner ${winner ? "won" : "lost"}`}>
+        <div
+          className={`result-banner ${local ? "shared" : winner ? "won" : "lost"}`}
+        >
           <p className="eyebrow">ROUND {room.round} / CASE CLOSED</p>
-          <div className="result-symbol">{winner ? "✳" : "×"}</div>
+          <div className="result-symbol">
+            {local ? "✦" : winner ? "✳" : "×"}
+          </div>
           <h2>
             {room.result.cancelled
               ? "Cancelled"
@@ -329,14 +395,41 @@ export function GamePanel({
           <p>{room.result?.reason}</p>
         </div>
         <div className="panel-content">
-          <p className="eyebrow">THE REVEAL</p>
+          {host ? (
+            <>
+              <button
+                className="button primary full"
+                disabled={busy}
+                onClick={() => act("rematch")}
+              >
+                Rematch →
+              </button>
+              <button
+                className="button ghost full"
+                disabled={busy}
+                onClick={() => act("reset")}
+              >
+                Back to lobby
+              </button>
+            </>
+          ) : (
+            <p className="waiting">
+              Waiting for the host to open the next round.
+            </p>
+          )}
           {(room.result?.word || room.result?.location) && (
             <div className="answer-reveal">
               <span>THE SECRET</span>
               <b>{room.result.word || room.result.location}</b>
             </div>
           )}
+          <Report room={room} />
           <Breakdown room={room} />
+          {room.ballots?.map((x) => (
+            <p key={x.from}>
+              {x.from} → {x.to}
+            </p>
+          ))}
           <div className="reveal-list">
             {room.order.map((id, i) => (
               <div className="player" key={id}>
@@ -345,35 +438,27 @@ export function GamePanel({
                   <b>{room.players[id].name}</b>
                   <span>{room.result?.roles[id]}</span>
                 </div>
-                <span>{room.players[id].score} pts</span>
+                <span>
+                  {room.players[id].score}{" "}
+                  {room.players[id].score === 1 ? "pt" : "pts"}
+                </span>
                 {room.result?.winners.includes(id) && (
-                  <span className="check">+1</span>
+                  <span className="check">+{room.options?.points || 1}</span>
                 )}
               </div>
             ))}
           </div>
-          {host ? (
-            <button
-              className="button primary full"
-              disabled={busy}
-              onClick={() => act("reset")}
-            >
-              Back to lobby / play again →
-            </button>
-          ) : (
-            <p className="waiting">
-              Waiting for the host to open the next round.
-            </p>
-          )}
         </div>
       </section>
     );
   }
   return (
     <>
-      {!arcade[room.game] && (!local || phase !== "discussion") && (
-        <SecretCard key={`${room.round}`} room={room} priv={priv} uid={uid} />
-      )}
+      {!me.watch &&
+        !arcade[room.game] &&
+        (!local || phase !== "discussion") && (
+          <SecretCard key={`${room.round}`} room={room} priv={priv} uid={uid} />
+        )}
       <section className="panel phase-panel">
         <div className="phase-top">
           <div>
@@ -386,9 +471,14 @@ export function GamePanel({
             </p>
             <h2 aria-live="polite">{PHASES[phase]}</h2>
           </div>
-          {(!local || phase === "study") && (
+          {!!room.deadline && (!local || phase === "study") && (
             <div
               className={`timer ${remaining <= 10 ? "urgent" : ""}`}
+              style={{
+                "--arc":
+                  Math.min(360, (360 * remaining) / (room.duration || 60)) +
+                  "deg",
+              }}
               aria-label={`${remaining} seconds remaining`}
             >
               {timeText(remaining)}
@@ -396,11 +486,21 @@ export function GamePanel({
             </div>
           )}
         </div>
+        {["play", "vote", "judge"].includes(phase) && (
+          <progress
+            className="completion"
+            aria-label="Submitted"
+            value={room.voted.length}
+            max={alive.length}
+          />
+        )}
         <p className="notice" role="status">
           {room.notice}
         </p>
         <div className="phase-body">
-          {arcade[room.game] ? (
+          {me.watch ? (
+            <p>Watching this round · {room.task?.title || room.notice}</p>
+          ) : arcade[room.game] ? (
             <Task {...{ room, uid, priv, act, expired }} disabled={!canAct} />
           ) : !live && !(local && phase === "discussion") ? (
             <div className="waiting">
@@ -478,14 +578,17 @@ export function GamePanel({
               )}
             </>
           ) : phase === "vote" ? (
-            room.voted.includes(uid) ? (
+            room.voted.includes(uid) && (!room.options?.changes || local) ? (
               <p className="waiting">
                 ✓ Your ballot is locked. Waiting for the crew.
               </p>
             ) : (
               <>
                 {selectPlayer(
-                  alive.filter((id) => id !== uid),
+                  alive.filter(
+                    (id) =>
+                      id !== uid && (!room.runoff || room.runoff.includes(id)),
+                  ),
                   "Who is suspicious?",
                 )}
                 <button
@@ -493,11 +596,27 @@ export function GamePanel({
                   disabled={!canAct || !selected}
                   onClick={() => submit("vote", { target: choice })}
                 >
-                  Lock secret vote →
+                  {room.voted.includes(uid)
+                    ? "Update vote"
+                    : room.options?.anonymous === false
+                      ? "Cast named vote"
+                      : "Lock secret vote →"}
+                </button>
+                <button
+                  className="text-button"
+                  disabled={!canAct}
+                  onClick={() => submit("vote", { pass: true })}
+                >
+                  Abstain
                 </button>
                 <p className="fine-print">
-                  Your individual vote is private. The tally will be revealed
-                  after voting.
+                  {room.options?.anonymous === false
+                    ? "Names and votes will be revealed."
+                    : "Only the tally is public."}{" "}
+                  {room.options?.ballot || "Plurality"} ·{" "}
+                  {room.options?.tie === "Revote"
+                    ? "One runoff"
+                    : "Standard ties"}
                 </p>
               </>
             )

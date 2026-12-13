@@ -1,3 +1,4 @@
+import { remember } from "./session";
 import { useEffect, useState } from "react";
 import { GAMES } from "../lib/catalog.mjs";
 import { makeRoom, applyAction } from "../lib/engine.mjs";
@@ -16,6 +17,8 @@ function setup(id, names) {
 }
 export default function Local({ id, exit, chime }) {
   const [names, setNames] = useState("");
+  const [saved, save] = useState(() => remember("pv.group") || "");
+  const [persist, keep] = useState(false);
   const [state, setState] = useState(null);
   const [error, report] = useState("");
   const [ready, reveal] = useState(false);
@@ -129,6 +132,7 @@ export default function Local({ id, exit, chime }) {
               return report("Enter " + g.min + " to 12 names.");
             try {
               setState(setup(id, seats));
+              if (persist) remember("pv.group", seats.join(", "));
               report("");
             } catch (err) {
               report(err.message);
@@ -136,6 +140,27 @@ export default function Local({ id, exit, chime }) {
           }}
         >
           <h2>Who’s playing?</h2>
+          {saved && (
+            <div className="rack">
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={() => setNames(saved)}
+              >
+                Use saved group
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  remember("pv.group", null);
+                  save("");
+                }}
+              >
+                Forget group
+              </button>
+            </div>
+          )}
           <label className="field">
             Enter {g.min}–12 names, separated by commas or new lines
             <textarea
@@ -150,7 +175,39 @@ export default function Local({ id, exit, chime }) {
             Play offline with people you trust. This session stays in memory
             until you exit or reload.
           </p>
+          <label className="rule-row">
+            Remember these names here
+            <input
+              type="checkbox"
+              checked={persist}
+              onChange={(e) => keep(e.target.checked)}
+            />
+          </label>
           <button className="button primary full">Open lobby →</button>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              const group = setup(
+                id,
+                [
+                  "Chai Ninja",
+                  "Disco Dosa",
+                  "Sleepy Yak",
+                  "DJ Mango",
+                  "Auto Pilot",
+                ].slice(0, g.min),
+              );
+              setState(
+                applyAction(group.room, group.secret, "s0", "start", {
+                  seq: 0,
+                }),
+              );
+              report("");
+            }}
+          >
+            Practice · play every seat
+          </button>
         </form>
       ) : (
         <>

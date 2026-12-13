@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { GAMES } from "../lib/catalog.mjs";
 import { request, serverNow, subscribe, remember, tone } from "./session";
 import { GamePanel, Lobby, Avatar, Field } from "./game";
-import { Scores, Poster, Invite } from "./arcade";
+import { Scores, Invite } from "./arcade";
+import { Icon, Sticker, color } from "./visuals";
+import { TableTools, DeviceMenu } from "./table";
 import Local from "./local";
 function Logo() {
   return (
@@ -47,7 +49,7 @@ function Modal({ title, kicker, children, onClose }) {
     return () => {
       document.removeEventListener("keydown", key);
       document.body.style.overflow = previous;
-      old?.focus();
+      if (old instanceof HTMLElement) old.focus();
     };
   }, []);
   return (
@@ -69,7 +71,7 @@ function Modal({ title, kicker, children, onClose }) {
           aria-label="Close dialog"
           onClick={onClose}
         >
-          ×
+          <Icon name="close" />
         </button>
         <p className="eyebrow">{kicker}</p>
         <h2>{title}</h2>
@@ -88,6 +90,9 @@ function Rules({ game }) {
   );
 }
 export default function Party() {
+  const [screen, setScreen] = useState(false);
+  const [stars, setStars] = useState([]);
+  const [recent, setRecent] = useState([]);
   const [local, setLocal] = useState(""),
     [mode, setMode] = useState("online"),
     [filter, choose] = useState("all"),
@@ -111,6 +116,16 @@ export default function Party() {
     auto = useRef(""),
     toastTimer = useRef(null);
   useEffect(() => {
+    setStars(
+      (remember("pv.stars") || "")
+        .split(",")
+        .filter((x) => Object.hasOwn(GAMES, x)),
+    );
+    setRecent(
+      (remember("pv.recent") || "")
+        .split(",")
+        .filter((x) => Object.hasOwn(GAMES, x)),
+    );
     setSound(remember("pv.audio") === "yes");
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       navigator.serviceWorker
@@ -135,7 +150,7 @@ export default function Party() {
       setInputCode(q);
       setModal({ type: "join" });
       if (saved === q && remember("pv.nick") && navigator.onLine)
-        enter("join", undefined, q, remember("pv.nick"));
+        enter("resume", undefined, q, remember("pv.nick"));
     }
     const update = () => setOnline(navigator.onLine);
     update();
@@ -154,7 +169,9 @@ export default function Party() {
     setCached(false);
     let stopped = false,
       stop;
+    const timer = setTimeout(() => err(), 15000);
     const err = () => {
+      clearTimeout(timer);
       if (stopped) return;
       stopped = true;
       stop?.();
@@ -169,6 +186,7 @@ export default function Party() {
       uid,
       (data, fromCache) => {
         if (stopped) return;
+        clearTimeout(timer);
         setCached(fromCache);
         setRoom(data);
       },
@@ -183,15 +201,22 @@ export default function Party() {
       })
       .catch(err);
     return () => {
+      clearTimeout(timer);
       stopped = true;
       stop?.();
     };
   }, [roomCode, uid, retry]);
   useEffect(() => {
     if (!roomCode) return;
-    const timer = setInterval(() => setClock(serverNow()), 1000);
-    return () => clearInterval(timer);
-  }, [roomCode]);
+    const refresh = () => setClock(serverNow());
+    refresh();
+    const timer = setInterval(refresh, room?.deadline ? 1000 : 10000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [roomCode, room?.deadline]);
   const remaining = room?.deadline
     ? Math.max(0, Math.ceil((room.deadline - clock) / 1000))
     : 0;
@@ -211,11 +236,18 @@ export default function Party() {
     setModal(value);
   }
   function goHub(permanent = false) {
+    setScreen(false);
     if (local) {
       if (confirm("End this local session and lose its scores?")) setLocal("");
       return;
     }
-    if (roomCode && room && !permanent)
+    if (
+      roomCode &&
+      room &&
+      !permanent &&
+      online &&
+      serverNow() < room.expiresAt
+    )
       request("away", roomCode, {}).catch(() => {});
     setRoomCode("");
     setRoom(null);
@@ -251,7 +283,15 @@ export default function Party() {
       setModal(null);
       setClock(serverNow());
     } catch (e) {
-      setError(e?.message || "Could not join.");
+      if (action === "resume" && [403, 404, 410].includes(e.status)) {
+        remember("pv.room", null);
+        setResume("");
+      }
+      setError(
+        action === "resume" && e.status === 403
+          ? "This browser no longer owns that seat. Join explicitly to request a new seat."
+          : e?.message || "Could not join.",
+      );
     } finally {
       setBusy(false);
       pending.current = false;
@@ -265,7 +305,7 @@ export default function Party() {
     try {
       await request(action, roomCode, { seq: room.phaseSeq, ...data });
       setClock(serverNow());
-      if (action === "leave") goHub(true);
+      if (action === "leave" || action === "close") goHub(true);
       return true;
     } catch (e) {
       setError(e.message);
@@ -305,9 +345,13 @@ export default function Party() {
     Math.floor(clock / 5000),
   ]);
   useEffect(() => {
-    if (!roomCode || !online || !uid || !room?.host) return;
+    if (!roomCode || !online || !uid || room?.host !== uid || cached) return;
     const pulse = () => {
-      if (document.visibilityState === "visible" && room.host === uid)
+      if (
+        document.visibilityState === "visible" &&
+        serverNow() < room.expiresAt &&
+        serverNow() - (room.hostSeen || 0) > 55000
+      )
         request("pulse", roomCode, {}).catch(() => {});
     };
     const interval = setInterval(pulse, 75000);
@@ -316,7 +360,7 @@ export default function Party() {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", pulse);
     };
-  }, [roomCode, online, uid, room?.host]);
+  }, [roomCode, online, uid, room?.host, room?.hostSeen, cached]);
   useEffect(() => {
     if (room?.phaseSeq) tone(sound);
   }, [room?.phaseSeq]);
@@ -330,6 +374,17 @@ export default function Party() {
     }
   }
   const game = room ? GAMES[room.game] : null;
+  const current = local || room?.game;
+  useEffect(() => {
+    if (current) {
+      const next = [current, ...recent.filter((id) => id !== current)].slice(
+        0,
+        6,
+      );
+      setRecent(next);
+      remember("pv.recent", next.join(","));
+    }
+  }, [current]);
   const orphaned = Boolean(
     room &&
     room.host !== uid &&
@@ -343,7 +398,10 @@ export default function Party() {
     return () => clearTimeout(timer);
   }, [orphaned, room?.host, room?.phaseSeq, online, cached, uid]);
   return (
-    <div className="site">
+    <div
+      className="site"
+      style={{ "--lime": GAMES[modal?.game]?.tint || color(modal?.game) }}
+    >
       <header className="topbar">
         <a
           className="logo-link"
@@ -357,8 +415,10 @@ export default function Party() {
           <Logo />
         </a>
         <div className="header-right">
+          <DeviceMenu notify={notify} />
           <button
             className="text-button"
+            aria-label="Sound"
             aria-pressed={sound}
             onClick={() => {
               remember("pv.audio", sound ? "no" : "yes");
@@ -366,12 +426,9 @@ export default function Party() {
               tone(!sound);
             }}
           >
-            Sound {sound ? "on" : "off"}
+            <Icon name={sound ? "sound" : "mute"} />
           </button>
-          <span className="online-label">
-            <i className={online ? "dot" : "dot offline"} />
-            {online ? "READY TO PLAY" : "OFFLINE"}
-          </span>
+          {!online && <small role="status">Offline</small>}
           {local ? null : roomCode ? (
             <button className="button ghost small" onClick={() => goHub()}>
               ← Hub
@@ -381,7 +438,8 @@ export default function Party() {
               className="button ghost small"
               onClick={() => openModal({ type: "join" })}
             >
-              Join room <span>↗</span>
+              <Icon name="join" />
+              Join room
             </button>
           )}
         </div>
@@ -392,79 +450,34 @@ export default function Party() {
         <main className="shell" style={{ "--lime": game?.tint }}>
           {!roomCode ? (
             <>
-              <section className="hero">
-                <div className="hero-copy">
-                  <p className="eyebrow">
-                    <span className="index-dot" /> THE AFTER-HOURS ARCADE / VOL.
-                    02
-                  </p>
-                  <h1>
-                    Good friends.
-                    <br />
-                    <em>Bad alibis.</em>
-                    <span className="asterisk">✳</span>
-                  </h1>
-                  <p className="hero-desc">
-                    15 games. One phone or a room full of friends.
-                    <br className="desktop-break" /> No accounts, downloads or
-                    awkward setup.
-                  </p>
-                  <div className="hero-actions">
-                    <button
-                      className="button primary"
-                      onClick={() => openModal({ type: "join" })}
-                    >
-                      Join a room <span>↗</span>
-                    </button>
-                    <a href="#games" className="button ghost">
-                      Explore games ↓
-                    </a>
-                  </div>
-                </div>
-                <div className="hero-visual" aria-hidden="true">
-                  <div className="poster-orbit orbit-one" />
-                  <div className="poster-orbit orbit-two" />
-                  <div className="ticket ticket-back">
-                    <span>CLASSIFIED</span>
-                    <b>?</b>
-                    <small>DO NOT TRUST</small>
-                  </div>
-                  <div className="ticket ticket-front">
-                    <span>PARTY PASS / 001</span>
-                    <div className="ticket-eye">
-                      <i />
-                      <i />
-                    </div>
-                    <b>
-                      TRUST
-                      <br />
-                      NO ONE.
-                    </b>
-                    <div className="ticket-bottom">
-                      <span>ADMIT 02–12</span>
-                      <span>✳</span>
-                    </div>
-                  </div>
-                  <span className="poster-label">
-                    EST. 2026 / PLAY TOGETHER
-                  </span>
-                </div>
-              </section>
-
+              <div className="launch">
+                <h1>
+                  Pick a game<span>.</span>
+                </h1>
+                <button
+                  className="button ghost small"
+                  onClick={() => {
+                    const ids = Object.keys(GAMES);
+                    openModal({
+                      type: "create",
+                      game: ids[Math.floor(Math.random() * ids.length)],
+                    });
+                  }}
+                >
+                  ⚄ Surprise me
+                </button>
+              </div>
               {resume && (
                 <div className="resume">
                   <div>
-                    <b>Back for more?</b>
-                    <span>
-                      {" "}
-                      Rejoin your last room <code>{resume}</code>.
-                    </span>
+                    <b>Room {resume}</b>
                   </div>
                   <button
                     className="button ghost small"
                     disabled={busy}
                     onClick={() => {
                       setInputCode(resume);
+                      if (nick && online) enter("resume", undefined, resume);
                       openModal({ type: "join" });
                     }}
                   >
@@ -473,15 +486,6 @@ export default function Party() {
                 </div>
               )}
               <section id="games" className="catalog">
-                <div className="section-heading">
-                  <div>
-                    <p className="eyebrow">PICK YOUR POISON</p>
-                    <h2>
-                      The game shelf<span>.</span>
-                    </h2>
-                  </div>
-                  <span className="count-label">15 GAMES / 02–12 PLAYERS</span>
-                </div>
                 <div className="filters">
                   {Object.entries({
                     all: "All games",
@@ -489,6 +493,8 @@ export default function Party() {
                     quick: "Brain games",
                     group: "Group picks",
                     duo: "For two",
+                    ...(stars.length ? { stars: "Favorites" } : {}),
+                    ...(recent.length ? { recent: "Recent" } : {}),
                   }).map(([key, label]) => (
                     <button
                       key={key}
@@ -503,99 +509,68 @@ export default function Party() {
                   {Object.entries(GAMES).map(
                     ([id, g], i) =>
                       (filter === "all" ||
+                        (filter === "stars" && stars.includes(id)) ||
+                        (filter === "recent" && recent.includes(id)) ||
                         (filter === "duo" && g.min === 2) ||
                         filter ===
-                          (i < 3 ? "social" : i < 9 ? "quick" : "group")) && (
+                          (i < 4 ? "social" : i < 10 ? "quick" : "group")) && (
                         <article
-                          style={{ "--accent": g.tint }}
-                          className={`game-card ${g.color || "arcade"}`}
+                          className={
+                            "tile " + (id === "imposter" ? "featured" : "")
+                          }
                           key={id}
+                          style={{ "--tint": g.tint || color(id) }}
                         >
-                          <div className="art-wrap">
-                            <Poster id={id} />
-                            <span className="game-number">
-                              {String(i + 1).padStart(2, "0")}
-                            </span>
-                          </div>
-                          <div className="game-body">
-                            <p className="eyebrow">{g.tag}</p>
-                            <h3>{g.name}</h3>
-                            <p className="card-description">{g.description}</p>
-                            <div className="game-meta">
+                          <button
+                            className="card-button"
+                            aria-label={"Play " + g.name}
+                            onClick={() =>
+                              openModal({ type: "create", game: id })
+                            }
+                          >
+                            <Sticker id={id} />
+                            <span className="tile-copy">
+                              <small>{g.tag}</small>
+                              <strong>{g.name}</strong>
                               <span>
-                                ◎ {g.min}–{g.max} players
+                                <Icon name="users" /> {g.min}–{g.max} <b>·</b>{" "}
+                                {g.duration}
                               </span>
-                              <span>◷ {g.duration}</span>
-                            </div>
-                            <div className="card-actions">
-                              <button
-                                className="button card-button"
-                                onClick={() =>
-                                  openModal({ type: "create", game: id })
-                                }
-                              >
-                                Play <span>↗</span>
-                              </button>
-                              <button
-                                className="icon-button rules-button"
-                                aria-label={`How to play ${g.name}`}
-                                title="How to play"
-                                onClick={() =>
-                                  openModal({ type: "rules", game: id })
-                                }
-                              >
-                                ?
-                              </button>
-                            </div>
-                          </div>
+                            </span>
+                            {id === "imposter" && (
+                              <span className="feature-play">
+                                Play <Icon name="arrow" />
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            className="about"
+                            aria-label={"How to play " + g.name}
+                            onClick={() =>
+                              openModal({ type: "rules", game: id })
+                            }
+                          >
+                            <Icon name="info" />
+                          </button>
                         </article>
                       ),
                   )}
                 </div>
               </section>
-              <section className="how-section">
-                <div>
-                  <p className="eyebrow">THE PLAYBOOK</p>
-                  <h2>
-                    From link to lies
-                    <br />
-                    in three steps.
-                  </h2>
-                </div>
-                <div className="steps">
-                  {[
-                    [
-                      "01",
-                      "Pick a game",
-                      "Choose a game and enter your nickname.",
-                    ],
-                    [
-                      "02",
-                      "Gather your people",
-                      "Send the invite link or six-character room code.",
-                    ],
-                    [
-                      "03",
-                      "Trust no one",
-                      "Start the round. Your roles stay private.",
-                    ],
-                  ].map(([n, t, d]) => (
-                    <div className="step" key={n}>
-                      <span>{n}</span>
-                      <div>
-                        <b>{t}</b>
-                        <p>{d}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
             </>
           ) : !room ? (
             <section className="empty-state">
-              {!error && <div className="spinner" />}
+              {!error && (
+                <div
+                  className="spinner"
+                  role="status"
+                  aria-label="Connecting"
+                />
+              )}
               <h2>{error ? "Couldn’t connect" : "Connecting to your room…"}</h2>
-              <p>{error || "Waiting for a secure game session."}</p>
+              <p role="status">
+                {error || "Waiting for a secure game session."}
+              </p>
               {error && (
                 <button
                   className="button primary"
@@ -634,8 +609,8 @@ export default function Party() {
                 <span>
                   <i className={cached || !online ? "dot offline" : "dot"} />{" "}
                   {cached || !online ? "Reconnecting…" : "Synced"} ·{" "}
-                  {room.order.length}/{game.max} players · Round{" "}
-                  {room.round || 1}
+                  {room.order.length}/{room.options?.capacity || game.max}{" "}
+                  players · Round {room.round || 1}
                 </span>
                 <button
                   className="text-button"
@@ -679,10 +654,7 @@ export default function Party() {
               {clock >= room.expiresAt ? (
                 <section className="empty-state">
                   <h2>Room expired.</h2>
-                  <p>
-                    Rooms are open for six hours. Create a new one to keep
-                    playing.
-                  </p>
+                  <p>This session ended. Create a room to keep playing.</p>
                   <button
                     className="button primary"
                     onClick={() => goHub(true)}
@@ -693,27 +665,65 @@ export default function Party() {
               ) : (
                 <div className="room-grid">
                   <div className="room-main">
-                    {room.phase === "lobby" ? (
-                      <Lobby
-                        key={room.game}
-                        room={room}
-                        uid={uid}
-                        game={game}
-                        busy={busy || !online || cached}
-                        act={act}
-                        copy={copy}
-                      />
+                    <button
+                      className="text-button"
+                      onClick={() => setScreen(!screen)}
+                    >
+                      {screen
+                        ? "Return to my seat"
+                        : "Big screen · hide private info"}
+                    </button>
+                    {screen ? (
+                      <section className="panel panel-content">
+                        <p className="eyebrow">PUBLIC VIEW · {room.phase}</p>
+                        <h2>{room.task?.title || room.notice}</h2>
+                        <p>
+                          {room.deadline ? remaining + "s left" : ""}{" "}
+                          {room.turn && room.players[room.turn]?.name}
+                        </p>
+                        {room.task?.options?.map((x) => (
+                          <p key={x}>{x}</p>
+                        ))}
+                        {room.feed.slice(-6).map((e, i) => (
+                          <p key={i}>
+                            {e.name} {e.text}
+                          </p>
+                        ))}
+                        <Scores room={room} />
+                      </section>
                     ) : (
-                      <GamePanel
-                        key={`${room.code}:${room.phaseSeq}`}
-                        room={room}
-                        priv={priv?.round === room.round ? priv : null}
-                        uid={uid}
-                        game={game}
-                        busy={busy || !online || cached}
-                        remaining={remaining}
-                        act={act}
-                      />
+                      <>
+                        <TableTools
+                          {...{ room, uid, act }}
+                          busy={busy || cached || !online}
+                        />
+                        {room.paused ? (
+                          <section className="panel panel-content">
+                            Waiting for the host to resume…
+                          </section>
+                        ) : room.phase === "lobby" ? (
+                          <Lobby
+                            key={room.game}
+                            room={room}
+                            uid={uid}
+                            game={game}
+                            busy={busy || !online || cached}
+                            act={act}
+                            copy={copy}
+                          />
+                        ) : (
+                          <GamePanel
+                            key={`${room.code}:${room.phaseSeq}`}
+                            room={room}
+                            priv={priv?.round === room.round ? priv : null}
+                            uid={uid}
+                            game={game}
+                            busy={busy || !online || cached}
+                            remaining={remaining}
+                            act={act}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
                   <aside className="room-aside">
@@ -721,7 +731,8 @@ export default function Party() {
                       <div className="panel-heading">
                         <p className="eyebrow">THE CREW</p>
                         <span>
-                          {room.order.length}/{game.max}
+                          {room.order.length}/
+                          {room.options?.capacity || game.max}
                         </span>
                       </div>
                       {room.order.map((id, i) => (
@@ -734,13 +745,18 @@ export default function Party() {
                             <b>
                               {room.players[id].name}
                               {id === uid ? " (you)" : ""}
+                              {room.phase === "lobby" && room.players[id].ready
+                                ? " ✓"
+                                : ""}
                             </b>
                             <span>
-                              {id === room.host
-                                ? "Host"
-                                : room.players[id].alive
-                                  ? "Player"
-                                  : "Eliminated"}{" "}
+                              {room.players[id].watch
+                                ? "Spectator"
+                                : id === room.host
+                                  ? "Host"
+                                  : room.players[id].alive
+                                    ? "Player"
+                                    : "Eliminated"}{" "}
                               ·{" "}
                               {room.players[id].seen === 0
                                 ? "Away"
@@ -776,7 +792,13 @@ export default function Party() {
                       ))}
                       {room.phase === "lobby" &&
                         Array.from(
-                          { length: Math.min(2, game.max - room.order.length) },
+                          {
+                            length: Math.min(
+                              2,
+                              (room.options?.capacity || game.max) -
+                                room.order.length,
+                            ),
+                          },
                           (_, i) => (
                             <div className="player empty-player" key={i}>
                               <span className="avatar">+</span>
@@ -788,22 +810,7 @@ export default function Party() {
                     <Scores room={room} />
                     {room.host === uid && room.order.length > 1 && (
                       <details className="panel host-tools">
-                        <summary>Host tools</summary>
-                        {!["lobby", "finished"].includes(room.phase) && (
-                          <button
-                            className="text-button danger"
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  "End this round without awarding points?",
-                                )
-                              )
-                                act("cancel");
-                            }}
-                          >
-                            Cancel round
-                          </button>
-                        )}
+                        <summary>Manage players</summary>
                         {["lobby", "finished"].includes(room.phase) && (
                           <select
                             aria-label="Block player"
@@ -877,25 +884,21 @@ export default function Party() {
           )}
         </main>
       )}
-      <footer className="footer">
-        <Logo />
-        <span>BUILT FOR THE GROUP CHAT.</span>
-        <span>V2.0 / NO ACCOUNTS REQUIRED</span>
-      </footer>
+
       {modal && (
         <Modal
           title={
             modal.type === "rules"
               ? `How to play ${GAMES[modal.game].name}`
               : modal.type === "create"
-                ? `Create ${GAMES[modal.game].name} room`
+                ? GAMES[modal.game].name
                 : "Join the party."
           }
           kicker={
             modal.type === "rules"
               ? "THE RULEBOOK"
               : modal.type === "create"
-                ? "NEW PRIVATE ROOM"
+                ? "CHOOSE HOW TO PLAY"
                 : "ENTER ROOM CODE"
           }
           onClose={closeModal}
@@ -916,6 +919,23 @@ export default function Party() {
             >
               {modal.type === "create" && (
                 <div className="mode-picker">
+                  <button
+                    type="button"
+                    className="favorite"
+                    aria-pressed={stars.includes(modal.game)}
+                    onClick={() => {
+                      const id = modal.game;
+                      const next = stars.includes(id)
+                        ? stars.filter((x) => x !== id)
+                        : [...stars, id];
+                      remember("pv.stars", next.join(","));
+                      setStars(next);
+                      if (!next.length && filter === "stars") choose("all");
+                    }}
+                  >
+                    {stars.includes(modal.game) ? "★ Saved" : "☆ Favorite"}
+                  </button>
+                  <p className="summary">{GAMES[modal.game].description}</p>
                   <button
                     type="button"
                     className="button primary full"
@@ -970,6 +990,26 @@ export default function Party() {
                   />
                 </Field>
               )}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() =>
+                  setNick(
+                    [
+                      "Chai Ninja",
+                      "Samosa Boss",
+                      "Mango DJ",
+                      "Sleepy Panda",
+                      "Disco Dosa",
+                      "Drama Koala",
+                      "Captain Chutney",
+                    ][Math.floor(Math.random() * 7)] +
+                      Math.floor(Math.random() * 90 + 10),
+                  )
+                }
+              >
+                ⚄ Random nickname
+              </button>
               <Field label="Your nickname">
                 <input
                   value={nick}
@@ -995,10 +1035,7 @@ export default function Party() {
                     ? "Create private room ↗"
                     : "Join room ↗"}
               </button>
-              <p className="fine-print">
-                No account form. An anonymous Firebase session remembers your
-                seat on this browser.
-              </p>
+              <p className="fine-print">This browser remembers your seat.</p>
             </form>
           )}
         </Modal>

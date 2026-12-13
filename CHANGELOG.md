@@ -1,5 +1,20 @@
 # PartyVerse changelog
 
+## Unreleased · Party sessions
+
+- Expanded to 21 games with Near Miss, Bluff Battle, Wrong Answers Only and Pick a Side. Added prompt rotation, selected Hindi and Hinglish packs, practice, favorite and recent tiles, and Surprise Me.
+- Added seat readiness, spectator seats, room lock, host pause and continue, manual pacing, timer extensions, skip, restart, close, rematch, optional named and revised ballots, abstentions and a single runoff.
+- Added player cards, timer rings, progress, optional fullscreen and vibration, public presentation view, hot streaks and shareable standings.
+- Enforced 30-minute lobby and 60-minute active idle windows with a bounded extension and six-hour ceiling. Added retry receipts, smaller document updates and a measured transaction budget.
+- Added development-only type checking and extended engine, browser and emulator coverage. See QA.md for remaining release gates.
+
+## Earlier mobile arcade pass
+
+- Replaced the marketing page with an illustrated launcher, phone bottom sheets, compact lobby and game-specific controls. Updated handoffs and shared results.
+- Added Double Take and Mind Games, bringing the catalog to 17. Existing room paths and settings remain unchanged.
+- Added member-only resume, lighter join transactions, server-confirmed initial snapshots and listener expiry handling. See QA.md for the open existing-connection expiry issue.
+- Added full-table simulations, modal keyboard checks and an online failure test.
+
 ## 2.0.0 · 13 December 2026
 
 ### Games and sessions

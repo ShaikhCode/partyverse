@@ -7,18 +7,26 @@ Tested 13 December 2026 on Windows with Node 24.11.1, Next.js 16.5.1, headless C
 | Check | Result | Scope |
 | --- | --- | --- |
 | Original engine suite | 14/14 passed | Baseline before changes and included in the expanded suite |
-| npm test | 32/32 passed | Deduction flows, scoring, privacy, validation, timeouts, all twelve new games, packs, blocking, takeover, cups and cancellation |
+| npm test | 49/49 passed | Deduction flows, scoring, privacy, validation, timeouts, all seventeen challenge games and four deduction games, full-table simulation, packs, blocking, takeover, cups and cancellation |
+| npm run typecheck | Passed | TypeScript checkJs on JS and JSX entry points, with React types and imported engine modules. Dynamic game state still relies on runtime guards. |
 | npm run lint | Passed | ESLint recommended JavaScript rules with JSX parsing. No dedicated React Hooks or accessibility rule set. |
 | npm run build | Passed | Production compilation, static hub, manifest and dynamic game endpoint |
-| npm run test:ui | Passed | Chrome against production build on loopback, reduced motion, offline reload, all 15 games, local handoffs, scoring and game changes |
+| npm run test:ui | Passed | Chrome against production build on loopback, reduced motion, offline reload, all 21 games, local handoffs, scoring and game changes |
 | HTTP checks in UI suite | Passed | Unsupported content, absent authentication, oversized payload and unknown action |
-| Responsive checks | Passed | Hub scroll width and filters at 320, 375, 430, 768 and 1280 pixels. Local play at 320 pixels. No pixel-diff or physical device test. |
+| Responsive checks | Passed | Hub scroll width, filters, dialog width, keyboard focus containment and return at 320, 375, 430, 768 and 1280 pixels. Local play at 320 pixels. No pixel-diff or physical device test. |
 | npm run test:firestore | Passed | Isolated demo database with real rules and server transaction adapter. Member and private reads, denied listing, outsider and guest denial, protected documents, denied client write, concurrent joins, repeated answer, judging, removal and expiry |
-| npm dependency check | 0 findings after overrides | Initial npm production audit reported 12 findings. npm installation audited the updated dependency tree. No forced Firebase major upgrade. |
+| Earlier dependency check | Historical result | Initial npm production audit reported 12 findings. npm installation audited the updated dependency tree. No forced Firebase major upgrade. The npm advisory scan has not been repeated since adding development-only type tools. |
 
-The browser suite plays the deduction games through their first vote. It cancels a continuing Mafia round. The engine suite separately covers victory and parity. The browser test covers one custom-free route per game. It does not simulate all choices or player counts.
+The browser suite exercises a rematch for each group-flow game and checks Low Key separately. The engine suite verifies a scored result and rematch for every game. The browser suite plays the deduction games through their first vote. It cancels a continuing Mafia round. The engine suite separately covers victory and parity. The browser test covers one custom-free route per game. It does not simulate all choices or player counts.
 
-The first expiry test using a one-millisecond margin unexpectedly read a document. The rerun used explicit server reads from fresh and existing clients with a 60-second expiry margin and passed. Exact boundary behavior remains unverified. The engine rejects actions at or beyond expiry. Test the client independently because cached content may remain visible after permission changes.
+At a one-millisecond expiry margin, the server rejected resume with 410 and a fresh emulator client was denied both public and private reads. A previously connected client unexpectedly returned the room on a direct server read. Disabling and re-enabling its network before repeating the read resulted in denial. The automated test covers the reconnected case and now also checks duplicate creates with a reused request ID. The existing-stream discrepancy remains open. The UI stops subscriptions at estimated expiry, ignores initial cached snapshots and clears private state. This cannot revoke data already delivered to a browser.
+
+## Review passes
+
+- Player review removed the introductory page and made the entire tile playable. The replay action appears before long results. A 3×3 Low Key keypad fits the tested 320-pixel screen.
+- Visual review used rendered Chrome captures of the launcher, bottom sheet, lobby, hidden role, answer and shared results. The shared result no longer depends on the first seat’s win state.
+- Engineering review tightened media type validation and separated resume from new joins. Presence, joins and recovery skip the internal read. Untimed client clocks refresh less frequently. No package additions were needed.
+- QA exercised keyboard navigation and restoration, hidden role reveal and hide, and an intentionally unavailable online module. The loading indicator and error alert appeared. Emulator checks included identity mismatch, explicit host departure, takeover and denial of the old host’s start action. Twelve-seat tests are engine simulations, not a throughput benchmark.
 
 ## Audit findings and follow-up
 
@@ -31,6 +39,14 @@ The first expiry test using a one-millisecond margin unexpectedly read a documen
 | Every connected seat held a private listener. | Conditional subscriptions and selective projection writes. | Measure real listener reads and index overhead at 12 seats. |
 | The API read the full request before checking actual size. | Streamed byte cap, action checks and server-side role validation. | Test authenticated requests through deployed infrastructure. |
 | Setup and QA documentation predated the lockfile. | Repeatable test scripts and updated release notes. | Recheck dependencies during each release. |
+
+## Acceptance targets and known gaps
+
+- A practice game takes three taps from the launcher. A deduction vote takes a player selection and confirmation. A rematch starts with one action. These are interaction counts from the implemented flows. No human comprehension study or timed production joining test was conducted.
+- The transaction adapter simulation counts 24 reads and 24 writes for a specific four-player Low Key round. See [ARCHITECTURE.md](ARCHITECTURE.md) for the listener estimate and assumptions. Real cost depends on reconnects, security rules and contention.
+- Manual progression, time extensions, lock, spectators, abstentions, runoff, named ballots, hard memory, translated packs and expiry have engine-level coverage. Additional browser and device verification is needed for the connected host UI, optional haptics, fullscreen, native sharing, and slow or unstable cellular service.
+- Scope focuses on social word play. Drawing and uploaded meme assets, automated content moderation, live spectator reactions, per-game lives, and full interface translation are not implemented. Practice is a seat-by-seat sandbox with rules, not a guided tutorial or bot opponent. Spectators can watch and join later rounds. Custom content is for trusted groups.
+- Local preferences can persist, including opted-in group names. Reloading an active one-device game discards its hidden state. The Big Screen view is a display filter on a trusted device, not an independent authorization boundary.
 
 ## Release gates
 
