@@ -1,39 +1,47 @@
-# PartyVerse ✳
+# PartyVerse 2.0 ✳
 
-**Good friends. Bad alibis.**
+PartyVerse brings 15 party games to a single device or a group of connected browsers. Choose **Play** on a card. Use **Pass & Play** for a shared screen, **Party** for separate screens in the same room, or **Online** for remote friends. Party uses spoken discussion in the deduction games. Online offers text chat during discussion. Party and Online both require Firebase.
 
-A browser-based multiplayer party arcade for private groups. Pick a game, send a six-character invite code or link, and play together across phones and laptops. No visible sign-up flow, downloads, paid APIs, or third-party game assets.
+## Start locally
 
-**PROJECT 30 / Games 01 · v1.0.0**
+Use Node 22 or later and the checked-in npm lockfile. Run `npm ci`, then `npm run dev`. Open the local URL and choose Pass & Play. No Firebase account or connection is needed for this path.
 
-## The game shelf
+For offline use, run `npm run build` and `npm start`. Visit the home page on localhost or HTTPS while connected and allow the service worker to install. Reopen the home page offline. The shell caches the home page, manifest, icon and same-origin Next static assets. No room documents, invite URLs or game API responses enter the service worker cache. A browser may evict the cache. Local games live in memory and end on reload. Shared-device privacy assumes players hand over the device at the prompt and do not inspect its memory.
 
-| Game | Players | Mechanics |
-| --- | --- | --- |
-| Imposter | 3–12 | 100 curated words in five categories, private roles, sequential clues, discussion, voting, one final word guess |
-| Mafia | 5–12 | Mafia, doctor, detective and citizens; simultaneous private night actions, investigations, day discussion, voting, elimination and parity victory |
-| Spyfall | 3–12 | 30 possible locations, private spy/insider roles, directed questions and answers, location guessing and voting |
+## Game shelf
 
-These are focused original implementations of social-deduction game formats, not a claim of affiliation with any commercial game. The UI uses original SVG artwork, system fonts and CSS. No asset downloads required.
+All games allow up to 12 players. Each winner gets one point. Unanswered timed prompts count as abstentions.
 
-## Features
+| Game | Min | Goal |
+| --- | ---: | --- |
+| Imposter | 3 | Give clues, vote and survive a final word guess. |
+| Mafia | 5 | Use night powers, debate and vote until town or mafia win. |
+| Spyfall | 3 | Question another player and identify the spy before the location is guessed. |
+| Brainwave | 2 | Pick a correct trivia answer. |
+| Ballpark | 2 | Estimate a quantity. Closest answers score. |
+| Unspun | 2 | Put scrambled letters back in order. |
+| Afterimage | 2 | Remember seven digits shown for six seconds. |
+| Quick Sum | 2 | Solve an arithmetic expression. |
+| Misfit | 2 | Spot the exception. The result explains the pattern. |
+| Punchline | 3 | Submit a caption and vote on shuffled entries. |
+| One of One | 3 | Submit a category answer. Duplicates cancel before judging. |
+| Usual Suspect | 3 | Nominate a friend. See aggregate totals. |
+| Against the Tide | 3 | Choose the smaller nonempty side. |
+| In Sync | 2 | Find the largest matching association of at least two players. |
+| Low Key | 2 | Pick the smallest unique number between 1 and 9. |
 
-- Private rooms with short codes and shareable links; room roster and invite copying.
-- Anonymous Firebase identity; rejoin from the same browser, including during a game.
-- Server-controlled role assignments, turn validation, private ballots and night actions.
-- Host controls: adjustable discussion duration, clue/question circuits, start, transfer host, remove players between rounds, and rematch.
-- Timed turns; host automatically advances on expiry when connected. Any member can manually advance an expired phase if the host disconnects.
-- Scoreboard, spectator mode for eliminated players, round activity and final role reveal.
-- Mobile-first layouts, keyboard navigation, reduced-motion support and a tap-to-reveal role card.
-- Firestore live listeners; no polling loop, no WebSocket server to maintain.
+## Playing a session
 
-## Stack
+- Share an invite link, QR or six-character code. Use separate browser profiles for different seats. Refreshing an invite in the original browser attempts to resume the saved seat. Clearing site data loses that identity.
+- Change games or online room mode in the lobby. One room keeps its roster and session points. A permanent departure removes the seat and its session score. Hosts can transfer control, remove a player or block their current identity. A block cannot identify someone who signs in with a new identity.
+- Start a cup to count points separately for the next three completed rounds. Switch games between rounds. Cancelled rounds award no points and do not consume a cup round. Ties share rank. Standings list current seats.
+- Custom packs support Punchline, One of One, In Sync, Usual Suspect and Unspun. Enter up to 15 distinct lines. Prompts are limited to 48 characters and scrambled words to 3–18 English letters. A blank submission restores defaults. Switching games clears the pack. Only use content suitable for the group.
+- Pass & Play has a handoff screen and untimed private turns. Everyone watches Afterimage together. Discuss out loud. In local Spyfall, the spy can guess on a private question or answer turn. In Mafia all surviving players receive the device at night, including citizens.
+- Sound is optional. The UI supports keyboard navigation, reduced motion and visible focus. Keep hidden roles away from spectators.
 
-Next.js App Router, React, JavaScript ES modules, Firebase Web SDK, Firebase Admin SDK, Cloud Firestore Standard, Firebase Anonymous Authentication and Vercel Node.js Functions. The game engine is isolated from Firebase so its rules can be tested with Node's built-in test runner.
+## Online setup (Windows or macOS/Linux)
 
-## Quick start (Windows or macOS/Linux)
-
-Requirements: Node.js 22 LTS or newer, npm, a Firebase project and a Vercel account (for deployment). Use the latest patched releases within the dependency ranges; check `npm audit` before deploying. A package lock is not bundled because the package registry was unreachable during this build. Generate one with `npm install` and commit it to your repo.
+Requirements: Node.js 22 LTS or newer, npm, a Firebase project and a Vercel account (for deployment). Use the latest patched releases within the dependency ranges; check `npm audit` before deploying. Use the included lockfile with `npm ci`.
 
 ### 1. Firebase console
 
@@ -150,46 +158,18 @@ Basic abuse throttling is per anonymous UID (90 attempted actions/minute, six ro
 
 Official quotas: <https://firebase.google.com/docs/firestore/pricing> · Vercel Hobby: <https://vercel.com/docs/plans/hobby>
 
-## Tests and release status
+## v2 engineering notes
 
-```bash
-npm test
-npm run build
-```
+- The Next.js App Router serves a static hub and a Node POST handler. `app/party.jsx` manages room UX. `app/session.js` loads Firebase for network play, tracks server time and owns listener teardown. `app/local.jsx` drives the same engine in memory. Shared controls and results live in `app/game.jsx` and `app/arcade.jsx`.
+- `lib/catalog.mjs` contains discovery metadata. `lib/engine.mjs` implements immutable state transitions, permissions, deadlines, player views and deduction rules. `lib/arcade.mjs` contains prompt generation and scoring. Add a catalog entry, define the challenge and scoring policy, then cover success, rejection, timeout, private data and reset in tests.
+- `lib/transaction.mjs` commits rate limits and room changes atomically. The server verifies identity before accessing rooms. Client writes and listing are denied by the supplied rules. A shared listener reads room changes. A second listener runs only for hidden roles or judging. Plain puzzle submissions do not require private document writes.
+- Clock offset uses the response timestamp and measured round trip. The server rejects expired submissions and stale phase numbers. The host advances first. Other clients stagger fallback attempts. At least one connected active client is needed for timeouts to progress.
+- Presence is approximate. Actions refresh activity. The visible host sends a 75-second heartbeat. After 150 seconds without host activity, or on explicit exit, connected players can claim hosting with staggered automatic attempts. Background tab suspension can trigger takeover. The roster distinguishes recent activity, idle and explicit away states.
+- Never include protected values in logs, bug reports or browser bundles. Keep Firebase admin access server-only. The current per-user rate limits cannot prevent abuse across many anonymous identities. Review [Firestore billing](https://firebase.google.com/docs/firestore/pricing) before increasing room traffic.
+- The npm overrides pin patched gRPC and UUID versions within Firebase’s dependency tree. Revisit them on SDK updates and repeat the emulator suite. Keep the lockfile synchronized.
 
-The dependency-free game-engine suite was executed in the creation environment (see `QA.md`). The npm package registry was unreachable there, so dependency installation, Next.js production build, Firestore Rules emulator tests, and actual multi-device gameplay remain deployment checks. Do not treat a passing engine suite as end-to-end certification.
+## Verification and release
 
-## Project structure
+Run `npm run lint`, `npm test`, `npm run build` and `npm run test:ui`. The browser test launches installed Chrome on loopback using Playwright Core. Set BROWSER_CHANNEL for another installed Chromium channel. For isolated database tests, point FIRESTORE_JAR at a trusted Firestore emulator JAR and JAVA_BIN at a compatible Java executable. Run `npm run test:firestore`. The test starts its own demo database on 127.0.0.1 port 18584. No production credentials are required.
 
-```text
-app/
-  api/game/route.js    authenticated transactional game API
-  party.jsx            lobby, room, private role, gameplay, results
-  art.jsx              original game artwork
-  globals.css          responsive visual identity
-  layout.jsx           metadata and root layout
-  page.jsx             hub entry
-lib/
-  engine.mjs           pure server-side game state machine
-  catalog.mjs          public game metadata and location list
-  firebase.js          browser auth and API helper
-  admin.js             private server credential initialization
-public/icon.svg         original favicon
-scripts/clean-rooms.mjs optional room cleanup
-firestore.rules         client access restrictions
-firebase.json           Firebase configuration
-vercel.json             function region
-.env.example            public/private environment template
-.gitignore              excluded dependencies and credentials
-tests/                  deterministic game-engine tests
-```
-
-## Roadmap
-
-Additional game cards can be introduced with a new catalog entry, server phase handlers, private-view projection, corresponding UI and tests. Good candidates: Bluff Master, Draw & Guess, Word Bomb, and group voting games. This release intentionally delivers three complete game engines instead of unfinished placeholder cards.
-
-## Changelog
-
-**v1.0.0** — Original three-game arcade, private room protocol, server-authoritative gameplay, responsive UI, docs and engine tests.
-
-No license is selected automatically. Choose a repository license before encouraging others to redistribute the source.
+Review [QA.md](QA.md) for results and release gates and [CHANGELOG.md](CHANGELOG.md) for the migration summary. Existing v1 deployment and environment settings remain in place. Coordinate a quiet release window and ask connected v1 clients to refresh before switching to v2-only games. Old clients do not understand new game IDs. No data migration or new paid service is required.
