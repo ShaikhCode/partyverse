@@ -1,0 +1,44 @@
+name: PartyVerse checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-partyverse
+      NEXT_PUBLIC_FIREBASE_API_KEY: demo-key
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: demo-partyverse.firebaseapp.com
+      NEXT_PUBLIC_FIREBASE_APP_ID: '1:123:web:test'
+      PV_SHOTS: artifacts/screens
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:ui
+      - name: Install the local Firebase test tools
+        run: |
+          npm install -g firebase-tools@15.10.0
+          firebase setup:emulators:firestore
+          echo "FIRESTORE_JAR=$HOME/.cache/firebase/emulators/cloud-firestore-emulator-v1.20.2.jar" >> "$GITHUB_ENV"
+      - run: npm run test:firestore
+      - run: firebase emulators:exec --project demo-partyverse --only auth,firestore "npm run test:multiplayer"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-screenshots
+          path: artifacts/screens
+          retention-days: 7

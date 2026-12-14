@@ -1906,3 +1906,162 @@ textarea {
     font-size: 16px;
   }
 }
+
+.lineup {
+  color: var(--lime);
+  font-weight: 700;
+  line-height: 1.55;
+}
+.clocks,
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 10px;
+}
+.clocks .field {
+  margin: 0;
+  min-width: 0;
+}
+.clocks input {
+  max-width: 100%;
+}
+.tuning[open] {
+  padding-bottom: 14px;
+}
+.tuning .rule-row {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.rule-row input[type="checkbox"] {
+  cursor: pointer;
+}
+.guide {
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.lesson {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.lesson .rack .button {
+  white-space: normal;
+  min-width: 115px;
+}
+.lesson [aria-pressed="true"] {
+  background: var(--lime);
+  color: var(--bg);
+}
+.recap {
+  margin: 14px 0;
+}
+.stats {
+  margin: 10px 0;
+}
+.stats span {
+  display: grid;
+  border-left: 3px solid var(--lime);
+  padding-left: 10px;
+  color: var(--muted);
+}
+.stats b {
+  font-size: 20px;
+  color: var(--ink);
+}
+.secret-card,
+.handoff {
+  background: #25223a;
+  border: 1px solid #514774;
+  overflow-wrap: anywhere;
+}
+.secret-card.opened,
+.secret-card.outsider {
+  color: var(--ink);
+  background: #25223a;
+  border-color: var(--lime);
+  animation: card-turn 0.28s ease-out;
+}
+.secret-card h2,
+.secret-card .secret-word {
+  color: var(--lime);
+}
+.secret-card .secret-reveal {
+  border-color: #aca0d1;
+}
+.secret-card .secret-reveal span {
+  color: var(--lime);
+}
+.handoff h2 {
+  color: var(--lime);
+  font-size: clamp(32px, 6vw, 52px);
+  line-height: 1.12;
+}
+.handoff .button {
+  margin-top: 20px;
+}
+.phase-top .eyebrow {
+  color: var(--lime);
+}
+.phase-body .notice {
+  margin: 6px 0;
+}
+.phase-body .primary {
+  margin-top: 10px;
+}
+.phase-panel .notice:empty {
+  display: none;
+}
+.phase-panel {
+  overflow-wrap: anywhere;
+}
+.person[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--lime) 10%, var(--panel));
+}
+.person span:last-child {
+  min-width: 0;
+}
+.result-symbol {
+  animation: celebrate 0.6s ease-out;
+}
+@keyframes card-turn {
+  from {
+    opacity: 0;
+    transform: perspective(750px) rotateX(-20deg);
+  }
+}
+@keyframes celebrate {
+  from {
+    transform: scale(0.5) rotate(-50deg);
+  }
+  70% {
+    transform: scale(1.16) rotate(10deg);
+  }
+}
+@media (min-width: 660px) and (max-width: 959px) {
+  .game-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tile .card-button {
+    padding: 12px;
+  }
+  .tile-copy strong {
+    font-size: 21px;
+  }
+  .tile-copy small {
+    font-size: 9px;
+  }
+  .tile-copy > span {
+    font-size: 10px;
+  }
+  .featured .card-button {
+    padding: 15px;
+  }
+  .featured strong {
+    font-size: 30px;
+  }
+  .featured .sticker {
+    height: 80%;
+    width: 41%;
+  }
+}

@@ -17,6 +17,7 @@ import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { transact } from "../lib/transaction.mjs";
+import { sweep } from "../lib/cleanup.mjs";
 
 const host = "127.0.0.1",
   port = 18584,
@@ -132,9 +133,56 @@ try {
   const fresh = env.authenticatedContext("a").firestore();
   await assertFails(read(fresh));
   await assertFails(read(fresh, root + "/private/a"));
+  // Check the same authenticated client too, without rebuilding its stream.
+  const existing = await read(alice).then(
+    () => "served",
+    (e) => e.code,
+  );
+  console.log("Existing client immediately after expiry:", existing);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const later = await read(alice).then(
+    () => "served",
+    (e) => e.code,
+  );
+  console.log("Existing client 1.2s later:", later);
   await disableNetwork(alice);
   await enableNetwork(alice);
   await assertFails(read(alice));
+  await db.doc("rateLimits/stale").set({ updatedAt: 1 });
+  await db.doc("rooms/LIVE23").set({ expiresAt: Date.now() + 60000 });
+  assert.deepEqual(
+    await sweep(db, Date.now(), { manual: true, dryRun: true }),
+    { candidates: 2, removed: 0 },
+  );
+  assert.ok((await db.doc(root).get()).exists);
+  assert.equal((await sweep(db)).removed, 2);
+  for (const path of [
+    root,
+    root + "/private/a",
+    root + "/internal/state",
+    "rateLimits/stale",
+  ])
+    assert.equal((await db.doc(path).get()).exists, false);
+  assert.ok((await db.doc("rooms/LIVE23").get()).exists);
+  assert.equal((await sweep(db)).removed, 0);
+  await act("a", "create", { name: "Ada", game: "imposter" });
+  await act("b", "join", { name: "Ben" });
+  await act("c", "join", { name: "Cam" });
+  await act("a", "start", { seq: 0, reveal: true });
+  const check = env.authenticatedContext("b").firestore();
+  const privatePath = root + "/private/b";
+  assert.ok((await assertSucceeds(read(check, privatePath))).data().role);
+  await assertFails(read(check, root + "/private/a"));
+  const seq = (await current()).phaseSeq;
+  assert.equal((await act("b", "close", { seq })).status, 403);
+  assert.equal((await act("a", "close", { seq })).code, code);
+  for (const path of [root, privatePath, root + "/internal/state"])
+    assert.equal((await db.doc(path).get()).exists, false);
+  assert.equal((await act("b", "resume")).status, 404);
+  console.log(
+    "Private deduction cards, denied guest closure and atomic host closure passed",
+  );
+  console.log("Expired room, private children and stale rate cleanup passed");
   console.log(
     "Rules, private views, concurrent joins, duplicate moves, judging, removal and expiry passed",
   );

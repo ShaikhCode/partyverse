@@ -1,6 +1,14 @@
 # PartyVerse changelog
 
-## Unreleased · Party sessions
+## 3.0.0 · 14 December 2026 · Release candidate
+
+- Fixed the outsider-first leak. Imposter now supports up to three imposters, no-word or hint play, shuffled turns, free discussion, configurable guessing and a 2,100-card library with 17 categories.
+- Added private opening checks, Mafia coordination, optional Bodyguard and Tracker, trials, a text and voice narrator, private morning reports, a 30-day draw limit and an end-of-match timeline.
+- Added house timers, per-seat timing on shared devices, idle presets, immediate closure, scheduled expiry cleanup and reset of named ballot history.
+- Featured both games on the launcher, moved Start above optional settings and added interactive deduction tutorials. Fixed the offline warmup of the lazy local engine.
+- Added a typed room contract, Firestore retention tests, a connected Playwright suite, CI and installation checks. Use a fresh build and drain older sessions. Supply CRON_SECRET for the daily job. See [QA.md](QA.md) for the expiry caveat and staging checks.
+
+## Earlier party sessions
 
 - Expanded to 21 games with Near Miss, Bluff Battle, Wrong Answers Only and Pick a Side. Added prompt rotation, selected Hindi and Hinglish packs, practice, favorite and recent tiles, and Surprise Me.
 - Added seat readiness, spectator seats, room lock, host pause and continue, manual pacing, timer extensions, skip, restart, close, rematch, optional named and revised ballots, abstentions and a single runoff.

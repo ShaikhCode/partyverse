@@ -15,7 +15,13 @@ try {
   const page = await browser.newPage({ reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
   const errors = [];
-  page.on("pageerror", (err) => errors.push(err.message));
+  page.on("pageerror", (err) => {
+    errors.push(err.message);
+    console.error(err.message);
+  });
+  page.on("requestfailed", (r) =>
+    console.log("Request failed", r.url(), r.failure()?.errorText),
+  );
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).first().click();
   const url = "http://127.0.0.1:" + server.address().port;
@@ -45,8 +51,19 @@ try {
     ).status(),
     400,
   );
+  assert.equal((await page.request.get(url + "/api/cleanup")).status(), 401);
   console.log("HTTP validation passed");
   await page.goto(url, { waitUntil: "networkidle" });
+  const jsBytes = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((x) => x.name.includes(".js"))
+      .reduce((n, x) => n + x.decodedBodySize, 0),
+  );
+  console.log(
+    "Initial JavaScript including offline warmup (decoded bytes)",
+    jsBytes,
+  );
   async function fits(label) {
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
@@ -134,6 +151,12 @@ try {
   await fits("lobby");
   if (process.env.PV_SHOTS)
     await page.screenshot({ path: process.env.PV_SHOTS + "/lobby.png" });
+  const openTools = async () => {
+    const tools = page.locator(".setup-tools");
+    if (!(await tools.evaluate((el) => el.open)))
+      await tools.locator(":scope > summary").click();
+  };
+  await openTools();
   await click("Start a three-round cup ↗");
   await click("Start game →");
   for (const n of ["1", "2"]) {
@@ -149,6 +172,7 @@ try {
   if (process.env.PV_SHOTS)
     await page.screenshot({ path: process.env.PV_SHOTS + "/result.png" });
   await click("Back to lobby");
+  await openTools();
   await page.getByLabel("Switch game").selectOption("math");
   await page.getByText("Quick Sum", { exact: true }).first().waitFor();
   page.on("dialog", (d) => d.accept());
@@ -182,24 +206,45 @@ try {
     "bluff",
     "either",
   ]) {
+    await openTools();
     await page.getByLabel("Switch game").selectOption(game);
     if (["spyfall", "near", "imposter"].includes(game)) {
       await page.getByLabel("Clue / question circuits").selectOption("1");
-      if (await page.getByText("Save settings").count())
-        await click("Save settings");
     }
     await click("Start game →");
     if (["spyfall", "near", "imposter", "mafia"].includes(game)) {
+      let suspect;
+      async function revealCards() {
+        for (
+          let i = 0;
+          i < 5 && (await page.locator(".handoff").count());
+          i++
+        ) {
+          const name = await page.locator(".handoff h2").innerText();
+          await ready();
+          assert.equal(await page.locator(".secret-word").count(), 0);
+          await page.locator(".secret-reveal").click();
+          if (
+            (await page.locator(".secret-card h2").innerText()) === "Imposter"
+          )
+            suspect = name;
+          if (process.env.PV_SHOTS && i === 0)
+            await page.screenshot({
+              path: process.env.PV_SHOTS + "/" + game + "-local-card.png",
+            });
+          await click("Hide & pass →");
+        }
+      }
+      if (game === "imposter") await revealCards();
       for (let i = 0; i < 5; i++) {
+        const name = await page.locator(".handoff h2").innerText();
         await ready();
         await fits(game);
-        if (game === "imposter") {
-          await page.locator(".secret-reveal").click();
-          await click("Hide role");
-        }
-        if (process.env.PV_SHOTS && game === "imposter")
-          await page.screenshot({ path: process.env.PV_SHOTS + "/role.png" });
         if (game === "mafia") {
+          assert.equal(await page.locator(".phase-body .person").count(), 0);
+          await page.locator(".secret-reveal").click();
+          if ((await page.locator(".secret-card h2").innerText()) === "Mafia")
+            suspect = name;
           if (await page.locator(".phase-body .person").count()) {
             await pick();
             await click("Lock night action →");
@@ -215,24 +260,32 @@ try {
           }
         }
       }
+      if (game === "mafia") await revealCards();
       await click("End discussion / open voting →");
-      const firstName = await page.locator(".handoff h2").textContent();
       for (let i = 0; i < 6 && (await page.locator(".handoff").count()); i++) {
+        const name = await page.locator(".handoff h2").innerText();
         await ready();
-        if (await page.locator(".phase-body .person").count()) {
-          await pick();
-          await click("Lock secret vote →");
-        } else {
-          await page.locator("textarea").fill("guess");
+        if (!(await page.locator(".phase-body .person").count())) {
+          await page.locator("textarea").fill("zzz impossible guess zzz");
           await click("Submit →");
-        }
-        if (game === "mafia" && (await page.locator(".handoff").count())) {
-          const next = await page.locator(".handoff h2").textContent();
-          if (next === firstName || i >= 3) break;
+        } else if (name === suspect) await click("Abstain");
+        else {
+          if (suspect)
+            await page
+              .locator(".phase-body .person")
+              .filter({ hasText: suspect })
+              .click();
+          else await pick();
+          await click("Lock secret vote →");
         }
       }
-      if (await page.getByText("Cancel round").count())
-        await click("Cancel round");
+      if (game === "mafia" || game === "imposter") {
+        assert.ok(suspect);
+        assert.equal(
+          await page.locator(".result-banner h2").innerText(),
+          game === "mafia" ? "Town wins" : "Insiders win",
+        );
+      }
     } else {
       if (game === "memory")
         await page.locator(".handoff").waitFor({ timeout: 9000 });
@@ -259,8 +312,51 @@ try {
     await click("Back to lobby");
     console.log(game, "passed");
   }
+  await openTools();
+  await page.getByLabel("Switch game").selectOption("imposter");
+  await page.locator(".guide summary").click();
+  await click("Monsoon");
+  await click("Next situation →");
+  await click("Fit in with a clue");
+  await click("Next situation →");
+  await click("Discuss and vote again");
+  await click("Finish practice");
+  await page.locator(".guide summary").click();
+  await page.locator(".tuning summary").click();
+  await page.getByLabel("Free discussion instead of turns").check();
+  await page.getByLabel("Unlimited time").uncheck();
+  await page.getByLabel("Discussion", { exact: true }).fill("27");
+  await page.getByLabel("Word category").selectOption("Bollywood");
+  await fits("house rules");
+  await click("Apply & save");
+  await click("Start game →");
+  if (process.env.PV_SHOTS)
+    await page.screenshot({ path: process.env.PV_SHOTS + "/handoff.png" });
+  for (let i = 0; i < 5; i++) {
+    await ready();
+    await page.locator(".secret-reveal").click();
+    await click("Hide & pass →");
+  }
+  await page.getByText("Open discussion", { exact: true }).waitFor();
+  await page.locator(".table-tools summary").click();
+  await click("+15 sec");
+  assert.match(await page.locator(".timer").innerText(), /00:4[012]/);
+  await click("Pause");
+  await click("Resume game");
+  await click("Advance phase");
+  await page.locator(".handoff").waitFor();
+  await click("Restart round");
+  await ready();
+  await page.getByText("Private cards", { exact: true }).waitFor();
+  await click("Cancel round");
+  console.log(
+    "Tutorial, Bollywood deck, free discussion, timer extension, pause, skip and restart passed",
+  );
   assert.deepEqual(errors, []);
   console.log("offline handoff, scoring, cup, switching passed");
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
 } finally {
   await browser?.close();
   server.closeAllConnections();

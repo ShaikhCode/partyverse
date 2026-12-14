@@ -99,9 +99,10 @@ export async function subscribe(code, uid, onRoom, onPrivate, onError) {
           return;
         }
         const needsPrivate =
-          data.phase === "judge" ||
-          (["mafia", "imposter", "spyfall", "near"].includes(data.game) &&
-            !["finished", "lobby"].includes(data.phase));
+          !data.players[uid]?.watch &&
+          (data.phase === "judge" ||
+            (["mafia", "imposter", "spyfall", "near"].includes(data.game) &&
+              !["finished", "lobby"].includes(data.phase)));
         if (needsPrivate && !privateStop) {
           privateStop = onSnapshot(
             doc(room, "private", uid),

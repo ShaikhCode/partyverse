@@ -1,0 +1,73 @@
+import type { PHASES } from "./catalog.mjs";
+import type { defaults } from "./party-rules.mjs";
+
+export type Phase = keyof typeof PHASES;
+export type Seat = {
+  name: string;
+  alive: boolean;
+  score: number;
+  seen: number;
+  lastChat?: number;
+  ready?: boolean;
+  watch?: boolean;
+  streak?: number;
+  best?: number;
+};
+type Tally = { name: string; votes: number }[];
+type Result = {
+  reason: string;
+  roles: Record<string, string>;
+  winners: string[];
+  team?: "town" | "mafia" | "insiders" | "outsider" | "draw";
+  word?: string | null;
+  location?: string | null;
+  cancelled?: boolean;
+  tally?: Tally;
+  responses?: { name: string; value: string }[];
+  stats?: Record<string, number>;
+  timeline?: string[];
+};
+// This is the member-readable document. Keep private fields out of it.
+export interface Room {
+  code: string;
+  game: string;
+  host: string | null;
+  hostSeen: number;
+  mode: "party" | "online";
+  local?: boolean;
+  locked?: boolean;
+  banned?: string[];
+  players: Record<string, Seat>;
+  order: string[];
+  settings: { rounds: number; discussion: number };
+  options?: typeof defaults;
+  cup: { scores: Record<string, number>; left: number } | null;
+  packSize: number;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  bonus?: number;
+  phase: Phase;
+  phaseSeq: number;
+  step?: number;
+  round: number;
+  cycle: number;
+  deadline: number;
+  duration?: number;
+  paused?: { left: number } | null;
+  extra?: number;
+  turn: string | null;
+  clueOrder?: string[] | null;
+  imposterCount?: number | null;
+  remainingImposters?: number | null;
+  question: { from: string; to: string; text: string } | null;
+  nominee?: string | null;
+  task?: { title: string; kind: string; options: string[] } | null;
+  feed: { type: string; name?: string; text: string }[];
+  notice: string;
+  voted: string[];
+  runoff?: string[] | null;
+  tally?: Tally;
+  ballots?: { from: string; to: string }[] | null;
+  result: Result | null;
+}

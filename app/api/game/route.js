@@ -15,6 +15,9 @@ const send = (body, status = 200) =>
     { status, headers: { "Cache-Control": "no-store" } },
   );
 const ALLOWED = new Set([
+  "ack",
+  "nominate",
+  "speech",
   "game",
   "pack",
   "cup",
@@ -94,6 +97,7 @@ export async function POST(request) {
     )
       return send({ error: "Invalid action." }, 400);
     const { action, data } = body;
+    if (["start", "restart", "rematch"].includes(action)) data.reveal = true;
     const { auth, db } = admin();
     let uid;
     try {

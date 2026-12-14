@@ -8,6 +8,14 @@
 - Room data is visible to members, including spectators. The public screen is a presentation mode within a participant session. It is unsuitable for handing over an unlocked host device. Private roles and judge exclusions live in per-seat projections. Internal game state and rate records stay server-side. Published rules must match firestore.rules. Never grant direct client writes.
 - Prompt libraries ship to support offline use. Knowledge games are for friendly play. A determined client can inspect built-in question banks. Remote users cannot choose their own authoritative score.
 
+## Deduction engine
+
+The member document follows `lib/state.d.ts`. Phase names derive from the catalog. The engine checks actor, phase sequence, deadline and target before committing the cloned state. The sequence changes on controls such as extension while the separate step identifies an actual transition. This keeps a draft in place during an extension and still rejects stale requests.
+
+The API inserts a private reveal before connected deduction play. The real opening turn and duration wait in the internal state. Acknowledgements by all active seats, a deadline or a host skip start the first turn. Local Imposter uses the same pass. Local Mafia combines role and first action, then circulates the device to all survivors for morning findings before discussion.
+
+The library and accepted variants are in `lib/words.mjs`. The lobby imports category names from a small separate module. `lib/imposter.mjs` handles word history, repeat weighting, clue checks and guesses. `lib/mafia.mjs` resolves simultaneous powers and records the private report. Recap statistics and the timeline become public at victory or draw. Votes are secret by default. Named mode requires a lobby setting and displays choices only after the ballot closes.
+
 ## Design research
 
 The following references informed the original mechanics and artwork.
@@ -22,11 +30,11 @@ The following references informed the original mechanics and artwork.
 
 ## Room lifecycle
 
-A room has a six-hour absolute ceiling. Creation starts a 30-minute window. Meaningful actions refresh the idle window to 30 minutes in the lobby or results and 60 minutes in a round. Presence, resume and repeated joins by existing members do not keep a party alive indefinitely. Unresolved Mafia night moves avoid public writes. The host can add 15 minutes once to the idle allowance within the hard limit. Closing sets expiry immediately.
+A room has a six-hour absolute ceiling. Creation starts a 30-minute window. Meaningful actions refresh the idle window to 30 minutes in the lobby or results and 60 minutes in a round. Presence, resume and repeated joins by existing members do not keep a party alive indefinitely. Unresolved Mafia night moves avoid public writes. The host can add 15 minutes once to the idle allowance within the hard limit.
 
 The server rejects actions at or after expiry. Firestore rules use request time. The client recalculates the expiry timer after confirmed snapshots, detaches subscriptions on expiry or exit and clears room state. An already-open connection has an unresolved emulator observation in QA.md. No software can recall a previously viewed role.
 
-Logical expiry leaves stored records. The existing local cleanup utility scans at most 100 expired rooms and 200 stale rate records per invocation. It checks room freshness again, recursively removes child collections when applied, and rechecks rate records transactionally. Dry run first. No scheduler, billing change or background cleanup was installed.
+The host can override both idle windows with 15, 30, 60 or 120 minutes. An explicit close or final permanent departure deletes the parent, internal state and seat views atomically. Idle expiry can leave stored records. The daily Vercel job at `/api/cleanup` requires CRON_SECRET. It processes at most 25 expired rooms and 50 seven-day-old rate entries per run, rechecking each inside a transaction. Extend the sweep if new child collections are introduced. The manual cleanup utility scans up to 100 expired rooms and 200 stale rate records. Its default is a dry run.
 
 ## Concurrency and failure
 

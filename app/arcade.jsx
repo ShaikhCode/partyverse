@@ -31,6 +31,7 @@ export function Invite({ code }) {
 }
 function Pack({ act, busy, room }) {
   const [value, set] = useState("");
+  const [category, setCategory] = useState("");
   const items = value
     .split("\n")
     .map((x) => x.trim())
@@ -38,6 +39,17 @@ function Pack({ act, busy, room }) {
   return (
     <details className="tools">
       <summary>Custom pack · {room.packSize || "Default"}</summary>
+      {room.game === "imposter" && (
+        <label className="field">
+          Category hint (optional)
+          <input
+            maxLength={32}
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            placeholder="Family traditions"
+          />
+        </label>
+      )}
       <label className="field">
         {room.game === "imposter"
           ? "3–15 words · all players should know this pack"
@@ -55,7 +67,14 @@ function Pack({ act, busy, room }) {
       <button
         className="button ghost small"
         disabled={busy || items.length > 15}
-        onClick={() => act("pack", { items })}
+        onClick={async () => {
+          if (
+            await act("pack", { items, category: category.trim() || "Custom" })
+          ) {
+            set("");
+            setCategory("");
+          }
+        }}
       >
         {items.length ? "Use these " + items.length : "Restore default pack"}
       </button>

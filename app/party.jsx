@@ -6,7 +6,10 @@ import { GamePanel, Lobby, Avatar, Field } from "./game";
 import { Scores, Invite } from "./arcade";
 import { Icon, Sticker, color } from "./visuals";
 import { TableTools, DeviceMenu } from "./table";
-import Local from "./local";
+import { Narrator } from "./guide";
+import { lazy, Suspense } from "react";
+const loadLocal = () => import("./local");
+const Local = lazy(loadLocal);
 function Logo() {
   return (
     <span className="brand">
@@ -131,7 +134,9 @@ export default function Party() {
       navigator.serviceWorker
         .register("/sw.js")
         .then(() => navigator.serviceWorker.ready)
-        .then((reg) => {
+        .then(async (reg) => {
+          // Warm the local engine after first paint for future offline launches.
+          await loadLocal();
           const assets = performance
             .getEntriesByType("resource")
             .map((x) => x.name)
@@ -445,9 +450,20 @@ export default function Party() {
         </div>
       </header>
       {local ? (
-        <Local id={local} exit={() => goHub()} chime={() => tone(sound)} />
+        <Suspense
+          fallback={
+            <p className="empty-state" role="status">
+              Preparing your game…
+            </p>
+          }
+        >
+          <Local id={local} exit={() => goHub()} chime={() => tone(sound)} />
+        </Suspense>
       ) : (
-        <main className="shell" style={{ "--lime": game?.tint }}>
+        <main
+          className="shell"
+          style={{ "--lime": game?.tint || color(room?.game) }}
+        >
           {!roomCode ? (
             <>
               <div className="launch">
@@ -516,7 +532,10 @@ export default function Party() {
                           (i < 4 ? "social" : i < 10 ? "quick" : "group")) && (
                         <article
                           className={
-                            "tile " + (id === "imposter" ? "featured" : "")
+                            "tile " +
+                            (["imposter", "mafia"].includes(id)
+                              ? "featured"
+                              : "")
                           }
                           key={id}
                           style={{ "--tint": g.tint || color(id) }}
@@ -537,7 +556,7 @@ export default function Party() {
                                 {g.duration}
                               </span>
                             </span>
-                            {id === "imposter" && (
+                            {["imposter", "mafia"].includes(id) && (
                               <span className="feature-play">
                                 Play <Icon name="arrow" />
                               </span>
@@ -598,12 +617,21 @@ export default function Party() {
                     <span>.</span>
                   </h1>
                 </div>
-                <div className="room-code">
-                  <span>INVITE CODE</span>
-                  <button onClick={() => copy(room.code, "Room code copied")}>
-                    {room.code} <small>▣</small>
+                {room.phase === "lobby" && !screen ? (
+                  <div className="room-code">
+                    <span>INVITE CODE</span>
+                    <button onClick={() => copy(room.code, "Room code copied")}>
+                      {room.code} <small>▣</small>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    className="text-button"
+                    onClick={() => setScreen(!screen)}
+                  >
+                    {screen ? "Return to my seat" : "Big screen"}
                   </button>
-                </div>
+                )}
               </div>
               <div className="room-subbar">
                 <span>
@@ -612,24 +640,29 @@ export default function Party() {
                   {room.order.length}/{room.options?.capacity || game.max}{" "}
                   players · Round {room.round || 1}
                 </span>
-                <button
-                  className="text-button"
-                  onClick={() =>
-                    copy(
-                      `${location.origin}/?room=${room.code}`,
-                      "Invite link copied",
-                    )
-                  }
-                >
-                  Copy invite link ↗
-                </button>
-                <Invite code={roomCode} />
-                <button
-                  className="text-button"
-                  onClick={() => openModal({ type: "rules", game: room.game })}
-                >
-                  Rules
-                </button>
+                {room.phase === "lobby" && !screen && (
+                  <>
+                    <button
+                      className="text-button"
+                      onClick={() =>
+                        copy(
+                          `${location.origin}/?room=${room.code}`,
+                          "Invite link copied",
+                        )
+                      }
+                    >
+                      Copy invite link ↗
+                    </button>
+                    <Invite code={roomCode} />
+                    <button
+                      className="text-button"
+                      onClick={() => setScreen(true)}
+                    >
+                      Big screen
+                    </button>
+                  </>
+                )}
+                {room.game === "mafia" && <Narrator room={room} />}
               </div>
               {error && (
                 <div role="alert" className="error-box">
@@ -665,14 +698,6 @@ export default function Party() {
               ) : (
                 <div className="room-grid">
                   <div className="room-main">
-                    <button
-                      className="text-button"
-                      onClick={() => setScreen(!screen)}
-                    >
-                      {screen
-                        ? "Return to my seat"
-                        : "Big screen · hide private info"}
-                    </button>
                     {screen ? (
                       <section className="panel panel-content">
                         <p className="eyebrow">PUBLIC VIEW · {room.phase}</p>
@@ -703,19 +728,22 @@ export default function Party() {
                           </section>
                         ) : room.phase === "lobby" ? (
                           <Lobby
-                            key={room.game}
+                            key={room.game + room.host}
                             room={room}
                             uid={uid}
                             game={game}
                             busy={busy || !online || cached}
                             act={act}
-                            copy={copy}
                           />
                         ) : (
                           <GamePanel
-                            key={`${room.code}:${room.phaseSeq}`}
+                            key={`${room.code}:${room.step ?? room.phaseSeq}`}
                             room={room}
-                            priv={priv?.round === room.round ? priv : null}
+                            priv={
+                              online && !cached && priv?.round === room.round
+                                ? priv
+                                : null
+                            }
                             uid={uid}
                             game={game}
                             busy={busy || !online || cached}

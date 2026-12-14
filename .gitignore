@@ -24,3 +24,7 @@ ui-debug.log*
 Thumbs.db
 .idea/
 .vscode/
+/Microsoft/
+/artifacts/
+/test-results/
+*.zip

@@ -1,4 +1,5 @@
-import { Tuning, Report } from "./table";
+import { Tuning, Report, SetupSummary } from "./table";
+import { Guide, MatchReport } from "./guide";
 import { useRef, useState, useEffect } from "react";
 import { LOCATIONS, PHASES } from "../lib/catalog.mjs";
 import { arcade } from "../lib/arcade.mjs";
@@ -64,23 +65,10 @@ export function Field({ label, children }) {
     </label>
   );
 }
-export function Lobby({
-  local = false,
-  room,
-  uid,
-  game,
-  busy = false,
-  act,
-  copy = null,
-}) {
+export function Lobby({ local = false, room, uid, game, busy = false, act }) {
   const host = room.host === uid;
   const seats = room.order.filter((id) => !room.players[id].watch).length;
-  const [rounds, setRounds] = useState(room.settings.rounds),
-    [discussion, setDiscussion] = useState(room.settings.discussion);
-  useEffect(() => {
-    setRounds(room.settings.rounds);
-    setDiscussion(room.settings.discussion);
-  }, [room.settings.rounds, room.settings.discussion]);
+  const [dirty, setDirty] = useState(false);
   return (
     <section className="panel lobby">
       <div
@@ -109,85 +97,16 @@ export function Lobby({
             <span className={i < seats ? "filled" : ""} key={i} />
           ))}
         </div>
-        <details className="tools">
-          <summary>How to play · {game.name}</summary>
-          <ol className="rules">
-            {game.rules.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ol>
-        </details>
-        {room.options?.anonymous === false && !arcade[room.game] && (
+        {seats >= game.min && <SetupSummary room={room} seats={seats} />}
+        {dirty && (
           <p role="status">
-            Named ballot · choices will be shown after voting.
+            Apply or discard your changes in House rules before starting.
           </p>
-        )}
-        {host && <Tuning key={room.game} {...{ room, act, local, busy }} />}
-        {host && <Controls {...{ room, act, busy, local }} />}
-        {!local && (
-          <button
-            className="button ghost full"
-            onClick={() =>
-              copy(
-                `${location.origin}/?room=${room.code}`,
-                "Invite link copied",
-              )
-            }
-          >
-            Copy invite link ↗
-          </button>
-        )}
-        {!arcade[room.game] && (
-          <div className="settings">
-            <p className="eyebrow">ROUND SETTINGS</p>
-            <div className="settings-row">
-              {room.game !== "mafia" && (
-                <Field label="Clue / question circuits">
-                  <select
-                    disabled={!host || busy}
-                    value={rounds}
-                    onChange={(e) => setRounds(+e.target.value)}
-                  >
-                    <option value={1}>1 circuit</option>
-                    <option value={2}>2 circuits</option>
-                    <option value={3}>3 circuits</option>
-                  </select>
-                </Field>
-              )}
-              <Field label="Discussion time">
-                <select
-                  disabled={!host || busy}
-                  value={discussion}
-                  onChange={(e) => setDiscussion(+e.target.value)}
-                >
-                  <option value={60}>60 seconds</option>
-                  <option value={90}>90 seconds</option>
-                  <option value={120}>120 seconds</option>
-                </select>
-              </Field>
-            </div>
-            {host &&
-              (rounds !== room.settings.rounds ||
-                discussion !== room.settings.discussion) && (
-                <button
-                  className="button ghost small"
-                  disabled={busy}
-                  onClick={() => act("settings", { rounds, discussion })}
-                >
-                  Save settings
-                </button>
-              )}
-          </div>
         )}
         {host ? (
           <button
             className="button primary full"
-            disabled={
-              busy ||
-              seats < game.min ||
-              rounds !== room.settings.rounds ||
-              discussion !== room.settings.discussion
-            }
+            disabled={busy || seats < game.min || dirty}
             onClick={() => act("start")}
           >
             Start game →
@@ -200,18 +119,63 @@ export function Lobby({
             ? "Pass the device only when prompted."
             : "Private choices are delivered to each seat."}
         </p>
+        <Guide id={room.game} game={game} />
+        {room.options?.anonymous === false && !arcade[room.game] && (
+          <p role="status">
+            Named ballot · choices will be shown after voting.
+          </p>
+        )}
+        {host && (
+          <Tuning
+            onDirty={setDirty}
+            key={room.game}
+            {...{ room, act, local, busy }}
+          />
+        )}
+        {host && (
+          <details className="tools setup-tools">
+            <summary>Switch game & more</summary>
+            <Controls {...{ room, act, busy, local }} />
+          </details>
+        )}
+        {!arcade[room.game] &&
+          room.game !== "mafia" &&
+          !(room.game === "imposter" && room.options?.freeClues) && (
+            <label className="rule-row">
+              Clue / question circuits
+              <select
+                disabled={!host || busy}
+                value={room.settings.rounds}
+                onChange={(e) =>
+                  act("settings", {
+                    rounds: Number(e.target.value),
+                    discussion: room.settings.discussion,
+                  })
+                }
+              >
+                {[1, 2, 3].map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? "circuit" : "circuits"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
       </div>
     </section>
   );
 }
-function SecretCard({ priv, room, uid }) {
-  const [shown, setShown] = useState(false);
+function SecretCard({ priv, room, shown, setShown }) {
   useEffect(() => {
     const hide = () => {
-      if (document.hidden) setShown(false);
+      setShown(false);
     };
     document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
+    window.addEventListener("blur", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("blur", hide);
+    };
   }, []);
   if (!priv || !priv.role)
     return (
@@ -221,7 +185,9 @@ function SecretCard({ priv, room, uid }) {
     );
   const outsider = ["Imposter", "Spy", "Mafia"].includes(priv.role);
   return (
-    <section className={`secret-card ${shown && outsider ? "outsider" : ""}`}>
+    <section
+      className={`secret-card ${shown ? (outsider ? "outsider" : "opened") : ""}`}
+    >
       <div className="secret-head">
         <p className="eyebrow">◉ YOUR EYES ONLY</p>
         {shown && (
@@ -248,6 +214,18 @@ function SecretCard({ priv, room, uid }) {
                 .join(", ") || "You work alone."}
             </p>
           )}
+          {priv.role === "Bodyguard" && (
+            <p>
+              Guard someone else. You take their place if an attack gets
+              through.
+            </p>
+          )}
+          {priv.role === "Tracker" && (
+            <p>Track another player to learn if they acted tonight.</p>
+          )}
+          {priv.role === "Insider" && (
+            <p>Show you know it without naming it.</p>
+          )}
           {priv.role === "Doctor" && <p>Protect one player every night.</p>}
           {priv.role === "Detective" && <p>Investigate a player each night.</p>}
           {priv.role === "Citizen" && (
@@ -257,7 +235,14 @@ function SecretCard({ priv, room, uid }) {
             <div className="intel">
               {priv.intel.map((x, i) => (
                 <p key={i}>
-                  Night {x.cycle}: {x.name} — {x.mafia ? "MAFIA" : "NOT MAFIA"}
+                  Night {x.cycle}: {x.name} —{" "}
+                  {"active" in x
+                    ? x.active
+                      ? "ACTED"
+                      : "NO ACTION"
+                    : x.mafia
+                      ? "MAFIA"
+                      : "NOT MAFIA"}
                 </p>
               ))}
             </div>
@@ -281,6 +266,10 @@ export function GamePanel({
   remaining,
   act,
 }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!priv?.role) setShown(false);
+  }, [priv?.role]);
   const [text, setText] = useState(""),
     [choice, setChoice] = useState(""),
     [guess, setGuess] = useState("");
@@ -290,7 +279,11 @@ export function GamePanel({
     phase = room.phase,
     turn = room.turn === uid,
     expired = remaining === 0 && Boolean(room.deadline);
-  const canAct = !busy && !expired && live;
+  const speaking = ["lastWords", "defence"].includes(phase);
+  const canAct =
+    !busy &&
+    !expired &&
+    (live || (turn && speaking) || (local && phase === "discussion"));
   const alive = room.order.filter((id) => room.players[id].alive);
   const selected = choice && alive.includes(choice);
   const feedRef = useRef(null);
@@ -301,6 +294,7 @@ export function GamePanel({
   }, [room.feed.at(-1)?.text]);
   const submit = async (action, extra = {}) => {
     if (await act(action, { text, ...extra })) {
+      if (action === "night") setShown(false);
       setText("");
       setChoice("");
       setGuess("");
@@ -377,7 +371,7 @@ export function GamePanel({
     return (
       <section className="panel result">
         <div
-          className={`result-banner ${local ? "shared" : winner ? "won" : "lost"}`}
+          className={`result-banner ${local || me.watch ? "shared" : winner ? "won" : "lost"}`}
         >
           <p className="eyebrow">ROUND {room.round} / CASE CLOSED</p>
           <div className="result-symbol">
@@ -386,11 +380,21 @@ export function GamePanel({
           <h2>
             {room.result.cancelled
               ? "Cancelled"
-              : local
-                ? "Round complete"
-                : winner
-                  ? "You win."
-                  : "Outplayed."}
+              : room.result.team === "draw"
+                ? "Draw"
+                : local || me.watch
+                  ? {
+                      town: "Town wins",
+                      mafia: "Mafia win",
+                      outsider:
+                        room.game === "imposter"
+                          ? "Imposters win"
+                          : "Outsider wins",
+                      insiders: "Insiders win",
+                    }[room.result.team] || "Round complete"
+                  : winner
+                    ? "You win."
+                    : "Outplayed."}
           </h2>
           <p>{room.result?.reason}</p>
         </div>
@@ -425,6 +429,7 @@ export function GamePanel({
           )}
           <Report room={room} />
           <Breakdown room={room} />
+          <MatchReport result={room.result} />
           {room.ballots?.map((x) => (
             <p key={x.from}>
               {x.from} → {x.to}
@@ -456,8 +461,14 @@ export function GamePanel({
     <>
       {!me.watch &&
         !arcade[room.game] &&
+        live &&
         (!local || phase !== "discussion") && (
-          <SecretCard key={`${room.round}`} room={room} priv={priv} uid={uid} />
+          <SecretCard
+            room={room}
+            priv={priv}
+            shown={shown}
+            setShown={setShown}
+          />
         )}
       <section className="panel phase-panel">
         <div className="phase-top">
@@ -467,11 +478,19 @@ export function GamePanel({
                 ? game.tag
                 : room.game === "mafia"
                   ? `DAY / NIGHT ${room.cycle}`
-                  : `CIRCUIT ${Math.min(room.cycle, room.settings.rounds)} OF ${room.settings.rounds}`}
+                  : room.game === "imposter"
+                    ? `${room.remainingImposters} IMPOSTER${room.remainingImposters === 1 ? "" : "S"} LEFT${phase === "clue" ? " · " + Math.min(room.cycle, room.settings.rounds) + "/" + room.settings.rounds : ""}`
+                    : `CIRCUIT ${Math.min(room.cycle, room.settings.rounds)} OF ${room.settings.rounds}`}
             </p>
-            <h2 aria-live="polite">{PHASES[phase]}</h2>
+            <h2 aria-live="polite">
+              {phase === "vote" && room.options?.anonymous === false
+                ? "Named ballot"
+                : phase === "discussion" && room.game === "mafia"
+                  ? "Morning discussion"
+                  : PHASES[phase]}
+            </h2>
           </div>
-          {!!room.deadline && (!local || phase === "study") && (
+          {!!room.deadline && (
             <div
               className={`timer ${remaining <= 10 ? "urgent" : ""}`}
               style={{
@@ -486,7 +505,7 @@ export function GamePanel({
             </div>
           )}
         </div>
-        {["play", "vote", "judge"].includes(phase) && (
+        {["play", "vote", "judge", "reveal"].includes(phase) && (
           <progress
             className="completion"
             aria-label="Submitted"
@@ -502,13 +521,56 @@ export function GamePanel({
             <p>Watching this round · {room.task?.title || room.notice}</p>
           ) : arcade[room.game] ? (
             <Task {...{ room, uid, priv, act, expired }} disabled={!canAct} />
+          ) : speaking && turn ? (
+            <>
+              {room.mode === "online" &&
+                textForm(
+                  "speech",
+                  "Have your say…",
+                  240,
+                  phase === "defence" ? "Your defence" : "Your final words",
+                )}
+              <button
+                className="button ghost full"
+                disabled={!canAct}
+                onClick={() => act("speech", { pass: true })}
+              >
+                {room.mode === "online" ? "Pass" : "Finished speaking →"}
+              </button>
+            </>
           ) : !live && !(local && phase === "discussion") ? (
             <div className="waiting">
               You're a spectator. Watch the remaining players.
             </div>
+          ) : phase === "reveal" ? (
+            room.voted.includes(uid) ? (
+              <p className="waiting">
+                Card checked · {room.voted.length}/{alive.length} ready
+              </p>
+            ) : (
+              <button
+                className="button primary full"
+                disabled={!canAct || !shown}
+                onClick={() => {
+                  setShown(false);
+                  act("ack");
+                }}
+              >
+                {local ? "Hide & pass →" : "Hide & ready →"}
+              </button>
+            )
           ) : phase === "clue" ? (
             turn ? (
               <>
+                {room.mode === "party" && (
+                  <button
+                    className="button primary full"
+                    disabled={!canAct}
+                    onClick={() => act("clue", { spoken: true })}
+                  >
+                    I gave my clue aloud →
+                  </button>
+                )}
                 {textForm(
                   "clue",
                   "One clue. No secret word.",
@@ -567,13 +629,38 @@ export function GamePanel({
               ) : (
                 textForm("chat", "Who seems suspicious?", 240, "Send a message")
               )}
+              {room.game === "mafia" &&
+                room.options?.trial &&
+                (room.nominee ? (
+                  <p className="notice">
+                    {room.players[room.nominee].name} will speak before the
+                    vote.
+                  </p>
+                ) : (
+                  <details className="tools">
+                    <summary>Nominate for defence</summary>
+                    {selectPlayer(
+                      alive.filter((x) => local || x !== uid),
+                      "Who should speak?",
+                    )}
+                    <button
+                      disabled={!canAct || !selected}
+                      className="button ghost full"
+                      onClick={() => act("nominate", { target: choice })}
+                    >
+                      Confirm nomination
+                    </button>
+                  </details>
+                ))}
               {host && (
                 <button
                   className="button ghost full"
                   disabled={busy}
                   onClick={() => act("advance")}
                 >
-                  End discussion / open voting →
+                  {room.nominee
+                    ? "Hear the defence →"
+                    : "End discussion / open voting →"}
                 </button>
               )}
             </>
@@ -636,14 +723,35 @@ export function GamePanel({
           ) : phase === "night" ? (
             !priv ? (
               <p className="waiting">Loading your role…</p>
-            ) : !["Mafia", "Doctor", "Detective"].includes(priv.role) ? (
-              <p className="waiting">
-                The city is asleep. Wait for the night roles.
-              </p>
-            ) : priv.nightActed && priv.nightSeq === room.phaseSeq ? (
+            ) : priv.nightSeq !== room.phaseSeq ? (
+              <p className="waiting">Syncing…</p>
+            ) : priv.nightActed ? (
               <p className="waiting">✓ Your night action is locked.</p>
+            ) : !shown ? (
+              <p className="waiting">
+                Reveal your card to see your night task.
+              </p>
+            ) : priv.role === "Citizen" ? (
+              room.mode === "party" ? (
+                <button
+                  className="button primary full"
+                  disabled={!canAct}
+                  onClick={() =>
+                    submit(local ? "pass" : "night", { pass: true })
+                  }
+                >
+                  {local ? "Done · pass device" : "Ready for morning"}
+                </button>
+              ) : (
+                <p>The city is asleep. Wait for morning.</p>
+              )
             ) : (
               <>
+                {priv.plans?.map(({ from, to }) => (
+                  <p className="notice" key={from}>
+                    {room.players[from].name} chose {room.players[to].name}
+                  </p>
+                ))}
                 {selectPlayer(
                   alive.filter(
                     (id) =>
@@ -656,7 +764,11 @@ export function GamePanel({
                     ? "Choose a victim"
                     : priv.role === "Doctor"
                       ? "Choose someone to protect"
-                      : "Choose someone to investigate",
+                      : priv.role === "Bodyguard"
+                        ? "Choose someone to guard"
+                        : priv.role === "Tracker"
+                          ? "Choose someone to track"
+                          : "Choose someone to investigate",
                 )}
                 <button
                   className="button primary full"
@@ -671,6 +783,7 @@ export function GamePanel({
           {live &&
             (!local || phase !== "discussion") &&
             room.game === "spyfall" &&
+            shown &&
             priv?.role === "Spy" &&
             ["question", "answer", "discussion"].includes(phase) && (
               <details className="spy-guess">
@@ -721,7 +834,8 @@ export function GamePanel({
           )}
         </div>
       </section>
-      {!arcade[room.game] && (
+      <Guide id={room.game} game={game} />
+      {!arcade[room.game] && phase !== "reveal" && (
         <section className="panel activity">
           <div className="panel-heading">
             <p className="eyebrow">ROOM ACTIVITY</p>

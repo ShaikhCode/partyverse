@@ -2,8 +2,10 @@ import { remember } from "./session";
 import { useEffect, useState } from "react";
 import { GAMES } from "../lib/catalog.mjs";
 import { makeRoom, applyAction } from "../lib/engine.mjs";
+import { Narrator } from "./guide";
 import { Lobby, GamePanel } from "./game";
 import { Scores } from "./arcade";
+import { color } from "./visuals";
 
 function setup(id, names) {
   let state = makeRoom("LOCAL", "s0", names[0], id);
@@ -37,49 +39,64 @@ export default function Local({ id, exit, chime }) {
         : phase === "answer"
           ? room.question.to
           : room.turn || live.find((x) => !room.voted.includes(x));
+  function beginTurn() {
+    if (room.duration) {
+      const now = Date.now();
+      tick(now);
+      setState({
+        ...state,
+        room: { ...room, deadline: now + room.duration * 1000 },
+      });
+    }
+    reveal(true);
+  }
   function act(action, data = {}) {
     try {
       report("");
-      const actor = ["cancel", "advance"].includes(action) ? room.host : uid;
+      const controls = ["pause", "continue", "more"];
+      const hostAction = [
+        ...controls,
+        "advance",
+        "restart",
+        "skip",
+        "cancel",
+      ].includes(action);
+      const actor = hostAction ? room.host : uid;
+      const time = Date.now();
+      const current = { ...room, expiresAt: time + 21600000 };
       let next = state;
       if (action !== "pass") {
-        const time =
-          action === "advance"
-            ? Math.max(Date.now(), room.deadline)
-            : Date.now();
-        const current = {
-          ...room,
-          expiresAt: time + 21600000,
-          deadline: !shared && room.deadline ? time + 60000 : room.deadline,
-        };
         next = applyAction(
           current,
           state.secret,
           actor,
           action,
-          { ...data, seq: room.phaseSeq },
+          {
+            ...data,
+            seq: room.phaseSeq,
+            ...(["start", "restart", "rematch"].includes(action)
+              ? { reveal: room.game === "imposter" }
+              : {}),
+          },
           time,
         );
       }
-      if (phase === "night" && action !== "cancel") {
+      if (phase === "night" && ["pass", "night"].includes(action)) {
         if (nightIndex + 1 === live.length) {
           next = applyAction(
-            {
-              ...next.room,
-              deadline: Date.now(),
-              expiresAt: Date.now() + 21600000,
-            },
+            next.room,
             next.secret,
             room.host,
-            "advance",
+            "skip",
             { seq: room.phaseSeq },
+            time,
           );
           move(0);
         } else move(nightIndex + 1);
-      } else move(0);
-      reveal(false);
+      } else if (!controls.includes(action)) move(0);
+      if (!controls.includes(action)) reveal(false);
       setState(next);
-      tick(Date.now());
+      tick(time);
       chime();
       return true;
     } catch (e) {
@@ -88,23 +105,49 @@ export default function Local({ id, exit, chime }) {
     }
   }
   useEffect(() => {
-    if (phase !== "study") return;
-    const timer = setInterval(() => tick(Date.now()), 200);
+    if (!room?.deadline || (!shared && !ready)) return;
+    const timer = setInterval(() => tick(Date.now()), 250);
     const end = setTimeout(
-      () => act("advance"),
+      () => {
+        // Each private handoff gets its own time budget.
+        if (phase === "night") act("pass");
+        else if (["vote", "play", "judge"].includes(phase)) {
+          const action = phase === "vote" ? "vote" : "submit";
+          const time = Date.now();
+          try {
+            const next = applyAction(
+              { ...room, expiresAt: time + 21600000, deadline: 0 },
+              state.secret,
+              uid,
+              action,
+              { seq: room.phaseSeq, pass: true },
+              time,
+            );
+            setState(next);
+            reveal(false);
+            tick(time);
+            chime();
+          } catch (e) {
+            report(e.message);
+          }
+        } else act("skip");
+      },
       Math.max(0, room.deadline - Date.now()),
     );
     return () => {
       clearInterval(timer);
       clearTimeout(end);
     };
-  }, [phase, room?.deadline]);
+  }, [state, ready, uid]);
   useEffect(() => {
     if (room) window.scrollTo(0, 0);
   }, [room?.phaseSeq, uid]);
   const g = GAMES[room?.game || id];
   return (
-    <main className="shell local" style={{ "--lime": g.tint }}>
+    <main
+      className="shell local"
+      style={{ "--lime": g.tint || color(room?.game || id) }}
+    >
       <div className="room-bar">
         <div>
           <p className="eyebrow">PASS & PLAY / ONE DEVICE</p>
@@ -114,6 +157,7 @@ export default function Local({ id, exit, chime }) {
           End session
         </button>
       </div>
+      {room?.game === "mafia" && <Narrator room={room} />}
       {error && (
         <p className="error-box" role="alert">
           {error}
@@ -201,6 +245,7 @@ export default function Local({ id, exit, chime }) {
               setState(
                 applyAction(group.room, group.secret, "s0", "start", {
                   seq: 0,
+                  reveal: id === "imposter",
                 }),
               );
               report("");
@@ -213,12 +258,19 @@ export default function Local({ id, exit, chime }) {
         <>
           {phase === "lobby" ? (
             <Lobby key={room.game} local game={g} {...{ act, room, uid }} />
+          ) : room.paused ? (
+            <button
+              className="button primary full"
+              onClick={() => act("continue")}
+            >
+              Resume game
+            </button>
           ) : !shared && !ready ? (
             <section className="panel handoff">
               <p className="eyebrow">PASS THE DEVICE TO</p>
               <h2>{room.players[uid].name}</h2>
               <p>Keep the screen private. Hand it over before revealing.</p>
-              <button className="button primary" onClick={() => reveal(true)}>
+              <button className="button primary" onClick={beginTurn}>
                 I’m ready →
               </button>
             </section>
@@ -229,39 +281,80 @@ export default function Local({ id, exit, chime }) {
               )}
               <GamePanel
                 local
-                key={room.phaseSeq + uid}
+                key={(room.step ?? room.phaseSeq) + uid}
                 room={room}
                 uid={uid}
                 game={g}
                 priv={shared ? null : state.privateViews[uid]}
                 act={act}
                 remaining={
-                  phase === "study"
+                  room.deadline
                     ? Math.max(0, Math.ceil((room.deadline - now) / 1000))
-                    : 60
+                    : 0
                 }
               />
-              {phase === "night" && state.secret.roles[uid] === "Citizen" && (
-                <button
-                  className="button primary full"
-                  onClick={() => act("pass")}
-                >
-                  Done · pass device
-                </button>
-              )}
             </>
           )}
           {["lobby", "finished"].includes(phase) ? (
             <Scores room={room} />
           ) : (
-            <button
-              className="text-button danger"
-              onClick={() => {
-                if (confirm("Cancel this round for everyone?")) act("cancel");
-              }}
-            >
-              Cancel round
-            </button>
+            <>
+              <details className="table-tools">
+                <summary>Host controls</summary>
+                <div className="rack">
+                  {!room.paused && (shared || ready) && (
+                    <>
+                      <button
+                        className="button ghost small"
+                        onClick={() => act("pause")}
+                      >
+                        Pause
+                      </button>
+                      {room.deadline > 0 && (room.extra || 0) < 3 && (
+                        <button
+                          className="button ghost small"
+                          onClick={() => act("more")}
+                        >
+                          +15 sec
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {!room.paused && (
+                    <button
+                      className="button ghost small"
+                      onClick={() => {
+                        if (
+                          confirm(
+                            "End this entire phase and skip missing choices?",
+                          )
+                        )
+                          act("skip");
+                      }}
+                    >
+                      Advance phase
+                    </button>
+                  )}
+                  <button
+                    className="button ghost small"
+                    onClick={() => {
+                      if (confirm("Discard this round and deal again?"))
+                        act("restart");
+                    }}
+                  >
+                    Restart round
+                  </button>
+                </div>
+              </details>
+              <button
+                className="text-button danger"
+                onClick={() => {
+                  if (confirm("Cancel this round for everyone?")) act("cancel");
+                }}
+              >
+                Cancel round
+              </button>
+            </>
           )}
         </>
       )}

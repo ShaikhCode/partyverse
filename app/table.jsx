@@ -1,143 +1,303 @@
 import { useEffect, useState } from "react";
-import { defaults, choices, presets, packs } from "../lib/party-rules.mjs";
+import {
+  defaults,
+  choices,
+  presets,
+  packs,
+  timers,
+} from "../lib/party-rules.mjs";
 import { GAMES } from "../lib/catalog.mjs";
 import { arcade } from "../lib/arcade.mjs";
 import { remember } from "./session";
+import { mafiaCount, mafiaLimit } from "../lib/mafia.mjs";
+import { imposterCount } from "../lib/word-categories.mjs";
+
 const labels = {
   category: "Word category",
-  clue: "Turn seconds",
-  play: "Answer seconds",
-  vote: "Ballot seconds",
+  clue: "Each clue",
+  play: "Each answer",
+  vote: "Vote",
+  reveal: "Read cards",
+  discussion: "Discussion",
+  question: "Ask",
+  answer: "Reply",
+  study: "Memorize",
+  judge: "Judging",
+  defence: "Defence",
+  lastWords: "Final words",
+  night: "Night",
+  guess: "Final guess",
   capacity: "Seat limit",
+  idle: "Idle minutes",
   mafia: "Mafia players",
+  imposters: "Imposters",
   points: "Points per win",
   difficulty: "Difficulty",
+  matching: "Accept guesses",
   ballot: "Winning vote",
   tie: "Tied ballot",
   language: "Prompt language",
-  manual: "No timer · host advances",
+  manual: "Unlimited time",
   anonymous: "Keep ballots private",
-  changes: "Allow vote changes until everyone votes",
-  randomFirst: "Random first player",
+  changes: "Allow edits until everyone votes",
+  randomFirst: "Shuffle turn order",
+  hintMode: "Give imposters a category hint",
+  freeClues: "Free discussion instead of turns",
+  bodyguard: "Bodyguard",
+  tracker: "Tracker",
+  trial: "Nominations, defence & final words",
 };
-export function Tuning({ room, local, busy, act }) {
-  const [draft, set] = useState(null);
-  const value = draft || room.options || defaults;
+export function SetupSummary({ room, seats }) {
+  const o = room.options || {};
+  if (room.game === "imposter") {
+    const count = imposterCount(seats, o.imposters);
+    return (
+      <p className="lineup">
+        {count} {count === 1 ? "imposter" : "imposters"} ·{" "}
+        {o.hintMode ? "Category hints" : "No hints"} ·{" "}
+        {room.packSize ? "Custom words" : o.category || "Mixed"} ·{" "}
+        {o.freeClues
+          ? "Free discussion"
+          : room.settings.rounds +
+            " clue " +
+            (room.settings.rounds === 1 ? "round" : "rounds")}
+      </p>
+    );
+  }
+  if (room.game !== "mafia") return null;
+  const n = mafiaCount(seats, o.mafia);
+  const citizens = seats - n - 2 - Number(!!o.bodyguard) - Number(!!o.tracker);
+  return (
+    <p className="lineup">
+      {n} Mafia · Doctor · Detective{o.bodyguard ? " · Bodyguard" : ""}
+      {o.tracker ? " · Tracker" : ""}
+      {citizens > 0
+        ? " · " + citizens + " Citizen" + (citizens > 1 ? "s" : "")
+        : ""}
+    </p>
+  );
+}
+export function Tuning({ room, local, busy, act, onDirty }) {
+  const [draft, setDraft] = useState(null);
+  const [saved, save] = useState(false);
+  const baseline = {
+    ...defaults,
+    manual: local,
+    ...room.options,
+    discussion: room.settings.discussion,
+  };
+  const value = draft || baseline;
   const game = room.game;
-  const social = !arcade[game];
+  const social = !arcade[game],
+    mafia = game === "mafia",
+    imp = game === "imposter";
+  const seats = room.order.filter((id) => !room.players[id].watch).length;
   const fields = [
-    ...(game === "imposter" && !room.packSize ? ["category"] : []),
-    "points",
-    ...(!local ? ["capacity", "manual"] : []),
+    ...(imp
+      ? [
+          "imposters",
+          ...(!room.packSize ? ["category", "difficulty"] : []),
+          "hintMode",
+          "freeClues",
+          "matching",
+        ]
+      : []),
+    ...(mafia ? ["mafia", "bodyguard", "tracker", "trial"] : []),
     ...(social
       ? [
+          ...(!mafia && !(imp && value.freeClues) ? ["randomFirst"] : []),
           "ballot",
           "tie",
           "anonymous",
           ...(!local ? ["changes"] : []),
-          ...(game === "mafia" ? ["mafia"] : ["randomFirst"]),
-        ]
-      : []),
-    ...(!local && !value.manual
-      ? [
-          social ? "clue" : "play",
-          ...(social || ["bluff", "wrong", "caption", "category"].includes(game)
-            ? ["vote"]
-            : []),
         ]
       : []),
     ...(["math", "memory"].includes(game) ? ["difficulty"] : []),
     ...(packs.Hindi[game] ? ["language"] : []),
+    "points",
+    ...(!local ? ["capacity", "idle"] : []),
+    "manual",
   ];
-  const [saved, save] = useState(false);
+  const clocks = social
+    ? [
+        ...(!local ? ["reveal"] : []),
+        ...(mafia
+          ? ["night", ...(value.trial ? ["defence", "lastWords"] : [])]
+          : game === "spyfall"
+            ? ["question", "answer"]
+            : imp && value.freeClues
+              ? []
+              : ["clue"]),
+        "discussion",
+        "vote",
+        ...(imp ? ["guess"] : []),
+      ]
+    : [
+        ...(game === "memory" ? ["study"] : []),
+        "play",
+        ...(["bluff", "wrong", "caption", "category"].includes(game)
+          ? ["judge"]
+          : []),
+      ];
+  const keyName = "pv.rules." + game + (local ? ".local" : ".connected");
+  function set(next) {
+    save(false);
+    setDraft(next);
+    onDirty(!!next);
+  }
   return (
     <details className="tools tuning">
-      <summary>House rules</summary>
-      {!local && (
-        <div className="filters">
-          {Object.keys(presets).map((key) => (
-            <button
-              key={key}
-              onClick={() => set({ ...defaults, ...presets[key] })}
+      <summary>House rules{draft ? " · Unsaved" : ""}</summary>
+      <div className="filters">
+        {Object.keys(presets).map((key) => (
+          <button
+            key={key}
+            onClick={() =>
+              set({
+                ...defaults,
+                ...presets[key],
+                manual: local && key === "Quick Play",
+              })
+            }
+          >
+            {key}
+          </button>
+        ))}
+      </div>
+      {fields.map((key) => (
+        <label key={key} className="rule-row">
+          {labels[key]}
+          {choices[key] ? (
+            <select
+              value={value[key]}
+              onChange={(e) =>
+                set({
+                  ...value,
+                  [key]:
+                    typeof defaults[key] === "number"
+                      ? Number(e.target.value)
+                      : e.target.value,
+                })
+              }
             >
-              {key}
-            </button>
-          ))}
-          <button onClick={() => set({ ...value })}>Custom</button>
-        </div>
-      )}
-      {fields
-        .filter((k) => !(game === "mafia" && k === "clue"))
-        .map((key) =>
-          choices[key] ? (
-            <label className="rule-row" key={key}>
-              {labels[key]}
-              <select
-                value={value[key]}
-                onChange={(e) =>
-                  set({
-                    ...value,
-                    [key]:
-                      typeof defaults[key] === "number"
-                        ? Number(e.target.value)
-                        : e.target.value,
-                  })
-                }
-              >
-                {choices[key].map((option) => (
+              {choices[key]
+                .filter(
+                  (x) =>
+                    key !== "difficulty" ||
+                    imp ||
+                    ["Normal", "Hard"].includes(x),
+                )
+                .map((option) => (
                   <option
-                    disabled={
-                      key === "capacity" &&
-                      option < Math.max(room.order.length, GAMES[game].min)
-                    }
                     key={option}
                     value={option}
+                    disabled={
+                      (key === "capacity" &&
+                        option <
+                          Math.max(room.order.length, GAMES[game].min)) ||
+                      (key === "mafia" &&
+                        option > mafiaLimit(Math.max(5, seats))) ||
+                      (key === "imposters" &&
+                        option > Math.floor(Math.max(3, seats) / 3))
+                    }
                   >
                     {option || "Auto"}
                   </option>
                 ))}
-              </select>
-            </label>
+            </select>
           ) : (
-            <label key={key} className="rule-row">
-              {labels[key]}
-              <input
-                type="checkbox"
-                checked={value[key]}
-                onChange={(e) => set({ ...value, [key]: e.target.checked })}
-              />
-            </label>
-          ),
-        )}
+            <input
+              type="checkbox"
+              checked={value[key]}
+              onChange={(e) => set({ ...value, [key]: e.target.checked })}
+            />
+          )}
+        </label>
+      ))}
+      {mafia && (
+        <p className="fine-print">
+          Bodyguard takes another player’s place if attacked. Doctor protection
+          resolves first. Tracker learns whether a player acted. The first
+          nomination grants a defence before an open choice of suspects.
+        </p>
+      )}
+      {imp && (
+        <p className="fine-print">
+          A chosen deck is visible in the lobby. Use Mixed for a surprise.
+          Normalized ignores case, spacing and punctuation. Synonyms also
+          accepts curated alternatives.
+        </p>
+      )}
+      {local && (
+        <p className="fine-print">
+          Private timers start after handoff. Take as long as you need to read
+          your first card.
+        </p>
+      )}
+      {(!value.manual || game === "memory") && (
+        <>
+          <p className="eyebrow">SECONDS · 5 TO 600</p>
+          <div className="clocks">
+            {clocks
+              .filter((k) => !value.manual || k === "study")
+              .map((k) => (
+                <label className="field" key={k}>
+                  {labels[k]}
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="5"
+                    max="600"
+                    value={value[k] ?? timers[k]}
+                    onChange={(e) =>
+                      set({
+                        ...value,
+                        [k]:
+                          e.target.value === "" ? "" : Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+              ))}
+          </div>
+        </>
+      )}
       <button
         className="text-button"
         disabled={busy}
         onClick={() => {
           try {
-            const stored = JSON.parse(remember("pv.rules") || "null");
-            if (stored) set({ ...defaults, ...stored });
-            else set({ ...defaults });
+            set({
+              ...defaults,
+              manual: local,
+              ...JSON.parse(remember(keyName) || "{}"),
+            });
           } catch {
-            set({ ...defaults });
+            set({ ...defaults, manual: local });
           }
         }}
       >
         Load saved or default
       </button>
       {draft && (
-        <button
-          className="button primary full"
-          disabled={busy}
-          onClick={async () => {
-            if (await act("options", draft)) {
-              remember("pv.rules", JSON.stringify(draft));
-              set(null);
-              save(true);
-            }
-          }}
-        >
-          Apply & save
-        </button>
+        <div className="rack">
+          <button className="button ghost" onClick={() => set(null)}>
+            Discard
+          </button>
+          <button
+            className="button primary"
+            disabled={busy}
+            onClick={async () => {
+              if (await act("options", draft)) {
+                remember(keyName, JSON.stringify(draft));
+                set(null);
+                save(true);
+              }
+            }}
+          >
+            Apply & save
+          </button>
+        </div>
       )}
       {saved && !draft && <p role="status">Rules applied</p>}
     </details>
@@ -199,7 +359,11 @@ export function TableTools({ room, act, busy, uid }) {
                 {!room.paused &&
                   button(
                     "skip",
-                    room.phase === "discussion" ? "Open vote" : "Advance phase",
+                    room.phase === "discussion"
+                      ? room.nominee
+                        ? "Open defence"
+                        : "Open vote"
+                      : "Advance phase",
                     "Resolve this phase now? Missing choices will be skipped.",
                   )}
                 {button(

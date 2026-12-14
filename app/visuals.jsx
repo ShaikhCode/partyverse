@@ -79,6 +79,24 @@ export function Sticker({ id }) {
           />
           <path strokeLinecap="round" d="M49 76l10-2" />
         </g>
+      ) : id === "mafia" ? (
+        <g stroke="#18172a" strokeWidth="4" strokeLinejoin="round">
+          <circle cx="61" cy="54" r="46" fill="#ffd898" />
+          <path d="M10 100Q11 72 42 69L78 69Q109 72 110 100Z" fill="#332c4e" />
+          <path d="M32 43Q21 71 60 87Q95 71 88 43Z" fill="#19172a" />
+          <path
+            d="M34 51L54 56Q42 66 34 51M86 51L66 56Q78 66 86 51"
+            fill="white"
+            stroke="none"
+          />
+          <path d="M25 40L37 11L60 17L81 11L96 40Z" fill="#544380" />
+          <path d="M30 29L91 29L96 40H25Z" fill="#ef735b" />
+          <path d="M10 40H110Q122 48 60 48Q-2 48 10 40Z" fill="#201e36" />
+          <path
+            d="M29 67L55 99L30 87L36 82L22 80ZM91 67L65 99L90 87L84 82L98 80Z"
+            fill="#8c7bc2"
+          />
+        </g>
       ) : (
         <path
           stroke="#19182a"
